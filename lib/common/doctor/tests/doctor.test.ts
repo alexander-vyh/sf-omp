@@ -6,7 +6,13 @@ import path from "node:path";
 import * as YAML from "yaml";
 import { getInstalledPiVersion } from "../../pi-compat.ts";
 import { globalSettingsPath } from "../../pi-paths.ts";
-import { nativeSkillSettingsPath, skillAgentDir } from "../../skill-sources/skill-settings.ts";
+import {
+  logicalSkillSettingsValues,
+  nativeSkillSettingsPath,
+  readSkillSettingsDocument,
+  skillAgentDir,
+} from "../../skill-sources/skill-settings.ts";
+import { updateSkillSources } from "../../skill-sources/skill-sources.ts";
 import { runDoctorDiagnostics } from "../diagnostics.ts";
 import { applyDoctorFixes, repairStartupSettings } from "../fixes.ts";
 
@@ -100,6 +106,37 @@ describe("runDoctorDiagnostics", () => {
       expect(report.availableSkillRoots.map((root) => root.settingsPath)).toEqual([
         "~/.claude/skills",
       ]);
+    },
+    DOCTOR_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps existing SKILL.md file entries, which OMP loads through projections, and prunes only missing paths",
+    () => {
+      const home = makeHome();
+      const cwd = makeCwd();
+      // SF Skills writes per-file entries when it rescopes or disables one
+      // skill of a directory.
+      writeSkill(path.join(home, "library"), "sf-apex");
+      updateSkillSources({
+        add: ["~/library/sf-apex/SKILL.md", "~/library/missing/SKILL.md", "~/library"],
+        remove: [],
+        cwd,
+        home,
+      });
+
+      const report = runDoctorDiagnostics({ cwd, home });
+      expect(report.staleSkillPaths.map((entry) => entry.raw)).toEqual([
+        "~/library/missing/SKILL.md",
+      ]);
+
+      applyDoctorFixes({ fixStaleSkillPaths: true, home, cwd });
+      const document = readSkillSettingsDocument(nativeSkillSettingsPath("global"));
+      expect(logicalSkillSettingsValues(document).customDirectories).toEqual([
+        "~/library/sf-apex/SKILL.md",
+        "~/library",
+      ]);
+      expect(runDoctorDiagnostics({ cwd, home }).staleSkillPaths).toEqual([]);
     },
     DOCTOR_TEST_TIMEOUT_MS,
   );
