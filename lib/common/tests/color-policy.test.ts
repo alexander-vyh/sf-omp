@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 import { currentTheme, setCurrentTheme, ThemeController } from "@oh-my-pi/pi-tui/theme/runtime";
+import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
 import { describe, expect, it } from "vitest";
 
 import { colorsEnabled, normalizeAnsiForTerminal, stripAnsiSgr } from "../color-policy.ts";
@@ -45,7 +46,13 @@ describe("shared terminal color policy", () => {
 
   it("uses OMP's active theme color depth by default", () => {
     const prior = currentTheme();
-    new ThemeController().initSync({ truecolor: false, colors: 256, dark: true });
+    new ThemeController().initSync({
+      truecolor: false,
+      colors: 256,
+      dark: true,
+      emoji: CONSERVATIVE_EMOJI,
+      styledUnderlines: false,
+    });
     try {
       expect(normalizeAnsiForTerminal(colored, { environment: {} })).toBe("Hello\x1b[0m");
     } finally {

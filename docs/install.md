@@ -14,7 +14,7 @@ checkout, with separate Salesforce settings, extensions, and session storage.
 - macOS (Apple Silicon or Intel)
 - Node.js `>=22.19` and the npm bundled with it; sf-omp declares
   no separate npm floor
-- native [OMP](https://omp.sh/) `>=19.2.1` on PATH; verify with `omp --version`
+- native [OMP](https://omp.sh/) `>=19.3.0` on PATH; verify with `omp --version`
 - a Salesforce CLI installation
 
 ## 1. Install Node.js and npm
@@ -152,7 +152,7 @@ extension parity on every push and pull request.
 | Claim             | Maintained proof                                                                |
 | ----------------- | ------------------------------------------------------------------------------- |
 | Node.js `>=22.19` | `package.json` engines, preinstall check, and doctor diagnostics                |
-| OMP runtime       | native launcher; exact 19.2.1 compatibility checks in smoke and parity          |
+| OMP runtime       | native launcher; exact 19.3.0 compatibility checks in smoke and parity          |
 | npm client        | no independent engine/package-manager floor; CI uses the npm bundled by Node 24 |
 | Operating system  | macOS only; the required `validate` job runs on Apple Silicon (`macos-15`)      |
 

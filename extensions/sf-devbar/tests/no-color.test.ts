@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExtensionTheme as Theme } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { currentTheme, setCurrentTheme, ThemeController } from "@oh-my-pi/pi-tui/theme/runtime";
+import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
 import { describe, expect, it } from "vitest";
 
 import { renderBottomBarParts } from "../lib/bottom-bar.ts";
@@ -129,7 +130,13 @@ function withNoColor(work: () => void): void {
 
 function withTrueColor(enabled: boolean, work: () => void): void {
   const prior = currentTheme();
-  new ThemeController().initSync({ truecolor: enabled, colors: 256, dark: true });
+  new ThemeController().initSync({
+    truecolor: enabled,
+    colors: 256,
+    dark: true,
+    emoji: CONSERVATIVE_EMOJI,
+    styledUnderlines: false,
+  });
   try {
     work();
   } finally {

@@ -1,7 +1,7 @@
 # sf-omp
 
 Salesforce Agentforce and developer tooling from [Salesforce SF Pi](https://github.com/salesforce/sf-pi),
-running in native **OMP 19.2.1 or newer** on macOS. This fork is
+running in native **OMP 19.3.0 or newer** on macOS. This fork is
 rebased onto SF Pi 0.354.0 and keeps every bundled SF Pi extension: the
 [extension catalog](./docs/extensions.md) lists them and the
 [top-level command inventory](./docs/commands.md) lists their commands.
@@ -86,7 +86,7 @@ permissions; installing packages cannot supply those.
 
 `parity:omp` compares results with `scripts/omp-parity-baseline.json` and fails
 on any regression; record an improvement with `bun scripts/omp-parity.ts --update`.
-These checks verify OMP 19.2.1, using that native release when available.
+These checks verify OMP 19.3.0, using that native release when available.
 Set `SF_OMP_PROOF_NPM=1` to run against the pinned npm test host instead, as CI
 does. This does not affect the OMP binary that starts a Salesforce session.
 Offline checks never call a live org, Slack, Fin, or model; those paths are

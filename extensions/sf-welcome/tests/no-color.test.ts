@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 import { currentTheme, setCurrentTheme, ThemeController } from "@oh-my-pi/pi-tui/theme/runtime";
+import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SfWelcomeHeader, SfWelcomeOverlay } from "../lib/splash-component.ts";
@@ -59,7 +60,13 @@ function withNoColor(work: () => void): void {
 
 function withTrueColor(enabled: boolean, work: () => void): void {
   const prior = currentTheme();
-  new ThemeController().initSync({ truecolor: enabled, colors: 256, dark: true });
+  new ThemeController().initSync({
+    truecolor: enabled,
+    colors: 256,
+    dark: true,
+    emoji: CONSERVATIVE_EMOJI,
+    styledUnderlines: false,
+  });
   try {
     work();
   } finally {

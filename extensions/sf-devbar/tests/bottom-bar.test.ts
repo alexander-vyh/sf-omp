@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 import { currentTheme, setCurrentTheme, ThemeController } from "@oh-my-pi/pi-tui/theme/runtime";
+import { CONSERVATIVE_EMOJI } from "@oh-my-pi/pi-tui/theme/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderBottomBarParts, type BottomBarState, type BarTheme } from "../lib/bottom-bar.ts";
 
@@ -21,7 +22,13 @@ beforeEach(() => {
   vi.stubEnv("TERM_PROGRAM", undefined);
   vi.stubEnv("SF_PI_ASCII_ICONS", undefined);
   priorTheme = currentTheme();
-  new ThemeController().initSync({ truecolor: true, colors: 16_777_216, dark: true });
+  new ThemeController().initSync({
+    truecolor: true,
+    colors: 16_777_216,
+    dark: true,
+    emoji: CONSERVATIVE_EMOJI,
+    styledUnderlines: false,
+  });
 });
 
 afterEach(() => {

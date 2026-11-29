@@ -10,7 +10,7 @@ use the generated index on this page.
 
 ## SF Pi does not load
 
-1. From the sf-omp checkout, check `tools/bin/omp --version` (19.2.1 or newer)
+1. From the sf-omp checkout, check `tools/bin/omp --version` (19.3.0 or newer)
    and `node --version` (22.19 or newer). If OMP is not on PATH, install it
    from [omp.sh](https://omp.sh/). Upgrade an older native binary with `omp update`.
 2. Run `npm ci` to restore the checkout's dependencies, then start a new
