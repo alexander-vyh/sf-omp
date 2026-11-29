@@ -2,7 +2,11 @@
 /** Non-secret text fields for SF Pi Manager pages that compose terminal rows. */
 import { signal, UiNode, type TextEdit } from "@oh-my-pi/pi-tui";
 import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
-import { paintNode, type PaintEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import {
+  DEFAULT_SPINNER_INTERVAL_MS,
+  paintNode,
+  type PaintEnvironment,
+} from "@oh-my-pi/pi-tui/term/paint";
 import "@oh-my-pi/pi-tui/term/painters/input";
 import { widgetContext, type WidgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
@@ -35,6 +39,7 @@ const paintEnvironment: PaintEnvironment = {
   clock: Date.now,
   focus: () => null,
   reduceMotion: () => true,
+  spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
   hyperlinks: () => false,
 };
 
