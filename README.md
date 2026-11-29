@@ -2,7 +2,7 @@
 
 Salesforce Agentforce and developer tooling from [Salesforce SF Pi](https://github.com/salesforce/sf-pi),
 running in native **OMP 19.3.0 or newer** on macOS. This fork is
-rebased onto SF Pi 0.354.0 and keeps every bundled SF Pi extension: the
+synced with SF Pi 0.366.1 and keeps every bundled SF Pi extension: the
 [extension catalog](./docs/extensions.md) lists them and the
 [top-level command inventory](./docs/commands.md) lists their commands.
 
