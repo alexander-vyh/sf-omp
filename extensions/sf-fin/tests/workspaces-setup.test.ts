@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerAuthOnlyProvider } from "../../../lib/common/auth-only-provider.ts";
 import { SF_PI_CREDENTIAL_KIND } from "../../../lib/common/pi-auth-status.ts";
+import { buildFinCard } from "../lib/cards.ts";
 import { discoverRegion } from "../lib/region.ts";
 import { createAgentKeyStatusStore } from "../lib/agent-key.ts";
 import { createSfFinAgentAuthController, createSfFinAuthController } from "../lib/auth.ts";
@@ -300,7 +301,7 @@ describe("service.setup", () => {
     const service = createFinService({
       exec: vi.fn(async () => ({
         code: 0,
-        stdout: "/usr/local/bin/intercom\n0.14.1\n",
+        stdout: "/usr/local/bin/intercom\n0.16.1\n",
         stderr: "",
       })) as never,
       fetch: f as never,
@@ -401,6 +402,24 @@ describe("service.setup", () => {
     ]).setup(ompCtx as never, { wants: ["operator"] });
     expect(connected.details.ready).toMatchObject({ operator: true });
     expect(connected.text).toContain("✅ connected (tools available)");
+    // The Result Card reads the structured row, not the text table: a working
+    // OMP connection is a ready sign-in with no reauth step.
+    const card = buildFinCard({
+      text: connected.text,
+      ok: connected.ok,
+      // sf_fin-tool wraps setup results the same way before building the card.
+      details: { action: "setup", ok: connected.ok, ...connected.details },
+    });
+    const signIns = card.blocks.find(
+      (block) => block.kind === "rows" && block.title === "Sign-ins",
+    );
+    const mcpRow =
+      signIns?.kind === "rows"
+        ? signIns.rows.find((row) => row.label === "Intercom MCP")
+        : undefined;
+    expect(mcpRow).toMatchObject({ icon: "✓", iconTone: "success" });
+    expect(JSON.stringify(mcpRow?.value)).toContain("connected (tools available)");
+    expect(JSON.stringify(card)).not.toContain("/mcp reauth");
 
     const other = await service([
       { name: "mcp__other_list_articles", mcpServerName: "other", mcpToolName: "list_articles" },

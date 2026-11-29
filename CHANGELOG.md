@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Removed SF Herdr (`/sf-herdr`, `sf_herdr_plan`): its planner required the upstream `pi-herdr` package tools (`herdr_layout`/`herdr_pane`/`herdr_agent`), which the explicit-only sf-omp launcher never loads. Also removed the `pi-herdr` recommendation, the SF Welcome Herdr row and Pi-bridge status, SF Code Analyzer's Herdr handoff guidance, and SF Guardrail's `herdr_pane.run` mediation. SF Plan Review's Herdr Annotate route is unchanged.
 - `/sf-pi doctor` skill checks now read OMP's `skills.customDirectories` config (the same file `/sf-pi doctor fix skills` edits) and OMP's native skill roots (`<agentDir>/skills`, `<project>/.omp/skills`) instead of the Pi `settings.json` `skills[]` array and `.pi/skills`. SF Docs, SF Fin, SF Slack and SF LLM Gateway report saved credentials as "OMP saved credential", and their setup hints refer to OMP instead of Pi.
 - Fixed Enterprise Grid channel listing to use approved workspace IDs and workspace-aware pagination; denied named directory lookups now return clearly partial search discovery without inventing channel privacy metadata or changing Slack settings.
+- Synced with upstream SF Pi v0.366.1 (from v0.354.0): SF Fin's Fin for Salesforce setup, connector lifecycle, token transfer, error-log diagnosis, conversation tests and flat Result Cards (rendered as OMP UI nodes); SF Skills managed-library update fixes, with the managed clone no longer counted as a conflict with its own effective tree; SF Docs Help-article URL recovery; SF Slack canvas bodies from `slack_canvas read`; Agent Script voice `additional_configs` and live `list_assertion` operators; the SF LLM Gateway CA-bundle check timeout; and dependency refreshes. Upstream's Pi 1.6.0 audit code (Pi version policy, Pi 1.6.0 dev dependencies, read-only render-array copies) and release automation do not apply to OMP and were not merged; ADR 0156 is kept as upstream history alongside the earlier Pi runtime ADRs. Doctor keeps OMP's rule that a skill entry must be a directory or a live `SKILL.md`.
 
 ### Full SF Pi parity in OMP
 
@@ -41,6 +42,214 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Agent Script release dependency fingerprints now accept a prompt template's single version returned as a Metadata API object, as well as version arrays.
 - Fixed SF Slack rejecting Enterprise Grid permalinks (`<org>.enterprise.slack.com`) as `message_url` for thread reads.
 - SF Slack `thread` and `history` results now name the conversation they came from (`Conversation: #channel`, `DM with <person>`, or `Group DM with <members>` excluding you), and the TUI header shows the same label; `slack_channel info` labels DMs and group DMs instead of `#unknown`. Direct permalink reads make the label lookup only after the read succeeds. DM IDs verified by `conversations.info` now resolve as channel references, so headless `history`/`slack_channel` calls accept them instead of failing for lack of a channel name.
+
+## [0.366.1](https://github.com/salesforce/sf-pi/compare/v0.366.0...v0.366.1) (2026-11-23)
+
+
+### Bug Fixes
+
+* **sf-fin:** load Salesforce modules once for parallel calls ([#984](https://github.com/salesforce/sf-pi/issues/984)) ([ee7e4ca](https://github.com/salesforce/sf-pi/commit/ee7e4ca47ae0169a34ab4c1a78e7ca4b31f9752b))
+
+## [0.366.0](https://github.com/salesforce/sf-pi/compare/v0.365.6...v0.366.0) (2026-11-23)
+
+
+### Features
+
+* **sf-fin:** flat, answer-first Result Cards ([#982](https://github.com/salesforce/sf-pi/issues/982)) ([6f815f8](https://github.com/salesforce/sf-pi/commit/6f815f8d7caa44aee660622e36891f7b773460d2))
+
+## [0.365.6](https://github.com/salesforce/sf-pi/compare/v0.365.5...v0.365.6) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-skills:** managed library update, shallow clones, Funnel conflicts, and doctor file entries ([#979](https://github.com/salesforce/sf-pi/issues/979)) ([c808c1c](https://github.com/salesforce/sf-pi/commit/c808c1c357ffee33c1f125d930f048ce4645547f)), closes [#920](https://github.com/salesforce/sf-pi/issues/920)
+
+## [0.365.5](https://github.com/salesforce/sf-pi/compare/v0.365.4...v0.365.5) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-agentscript:** accept additional_configs in nested voice blocks ([#977](https://github.com/salesforce/sf-pi/issues/977)) ([a4afb98](https://github.com/salesforce/sf-pi/commit/a4afb98b081fdee17d7accb740c2aa01fc386a37)), closes [#919](https://github.com/salesforce/sf-pi/issues/919)
+
+## [0.365.4](https://github.com/salesforce/sf-pi/compare/v0.365.3...v0.365.4) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-docs:** recover a Help URL only to the same article ([#975](https://github.com/salesforce/sf-pi/issues/975)) ([697c618](https://github.com/salesforce/sf-pi/commit/697c61833810bbaf00e47bfd4f23e8f5a207e54e))
+
+## [0.365.3](https://github.com/salesforce/sf-pi/compare/v0.365.2...v0.365.3) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-agentscript:** use live list_assertion operators and compare action names ([#923](https://github.com/salesforce/sf-pi/issues/923)) ([4b4c4ce](https://github.com/salesforce/sf-pi/commit/4b4c4ced1c8a9900515543227e37cc2338555f96))
+
+## [0.365.2](https://github.com/salesforce/sf-pi/compare/v0.365.1...v0.365.2) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-docs:** recover pasted Help article URLs in ground ([#922](https://github.com/salesforce/sf-pi/issues/922)) ([98686d6](https://github.com/salesforce/sf-pi/commit/98686d68efe3dcaba591f9a76ad7a590f9debdcb))
+
+## [0.365.1](https://github.com/salesforce/sf-pi/compare/v0.365.0...v0.365.1) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-slack:** return the canvas body from slack_canvas read ([#921](https://github.com/salesforce/sf-pi/issues/921)) ([542cfa2](https://github.com/salesforce/sf-pi/commit/542cfa297d6a089a62276f52874a7b0270cef204))
+
+## [0.365.0](https://github.com/salesforce/sf-pi/compare/v0.364.5...v0.365.0) (2026-11-21)
+
+
+### Features
+
+* **runtime:** audit Pi 1.6.0 and treat component render output as read-only ([#970](https://github.com/salesforce/sf-pi/issues/970)) ([4028ecb](https://github.com/salesforce/sf-pi/commit/4028ecba7e0871c1452eb9359eafcbf2d765e17e))
+
+## [0.364.5](https://github.com/salesforce/sf-pi/compare/v0.364.4...v0.364.5) (2026-11-21)
+
+
+### Bug Fixes
+
+* **deps:** take the held dependency updates through a documented cooldown fast path ([#968](https://github.com/salesforce/sf-pi/issues/968)) ([283586f](https://github.com/salesforce/sf-pi/commit/283586f09c501b00c58c9606944a8cb8c336713e))
+
+## [0.364.4](https://github.com/salesforce/sf-pi/compare/v0.364.3...v0.364.4) (2026-11-21)
+
+
+### Bug Fixes
+
+* **deps:** refresh dependencies to the latest releases past the update cooldown ([#965](https://github.com/salesforce/sf-pi/issues/965)) ([cf47df6](https://github.com/salesforce/sf-pi/commit/cf47df6966309f27283c1c2330448fbdc191a129))
+
+## [0.364.3](https://github.com/salesforce/sf-pi/compare/v0.364.2...v0.364.3) (2026-11-21)
+
+
+### Bug Fixes
+
+* **deps:** bump the actions-minor-and-patch group with 2 updates ([#925](https://github.com/salesforce/sf-pi/issues/925)) ([e553b94](https://github.com/salesforce/sf-pi/commit/e553b9477e6cfdcd2393ea06396ecbbd3cc0f164))
+
+## [0.364.2](https://github.com/salesforce/sf-pi/compare/v0.364.1...v0.364.2) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-fin:** document Error logs diagnosis and token_transfer safety in the README ([#961](https://github.com/salesforce/sf-pi/issues/961)) ([5af62ee](https://github.com/salesforce/sf-pi/commit/5af62eeeaa58cd79a56f2038684d4a3272045475))
+
+## [0.364.1](https://github.com/salesforce/sf-pi/compare/v0.364.0...v0.364.1) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-fin:** token_transfer and Error logs, hardened against live runs ([#959](https://github.com/salesforce/sf-pi/issues/959)) ([d0bdb4d](https://github.com/salesforce/sf-pi/commit/d0bdb4d7967e6ee1af36fa09134ff38258bb702d))
+
+## [0.364.0](https://github.com/salesforce/sf-pi/compare/v0.363.1...v0.364.0) (2026-11-21)
+
+
+### Features
+
+* **sf-fin:** live-connector edits, token transfer, error-log diagnosis, and a recursive live sweep ([#957](https://github.com/salesforce/sf-pi/issues/957)) ([a14bb52](https://github.com/salesforce/sf-pi/commit/a14bb5249896b246720fd9e99bd248712da2dfdf))
+
+## [0.363.1](https://github.com/salesforce/sf-pi/compare/v0.363.0...v0.363.1) (2026-11-21)
+
+
+### Bug Fixes
+
+* **sf-fin:** simulation outcome reasons, and unreadable connectors reported as unknown ([#954](https://github.com/salesforce/sf-pi/issues/954)) ([6d4e2c8](https://github.com/salesforce/sf-pi/commit/6d4e2c89b78e3714e5ea2100fa4ebef082b33914))
+
+## [0.363.0](https://github.com/salesforce/sf-pi/compare/v0.362.2...v0.363.0) (2026-11-21)
+
+
+### Features
+
+* **sf-fin:** create a Case handoff queue for Fin (handoff_queue_create) ([#953](https://github.com/salesforce/sf-pi/issues/953)) ([c5d0f2c](https://github.com/salesforce/sf-pi/commit/c5d0f2c9032d96b0b35bc045db14da4a1cb31413))
+
+## [0.362.2](https://github.com/salesforce/sf-pi/compare/v0.362.1...v0.362.2) (2026-11-21)
+
+
+### Security
+
+* **deps:** raise the basic-ftp override to the fixed 6.2.4 ([#951](https://github.com/salesforce/sf-pi/issues/951)) ([1b15e02](https://github.com/salesforce/sf-pi/commit/1b15e02e508a68f85f58478a1e9db0cbea1a9510))
+
+## [0.362.1](https://github.com/salesforce/sf-pi/compare/v0.362.0...v0.362.1) (2026-11-20)
+
+
+### Bug Fixes
+
+* **sf-fin:** observe counts Fin's stored resolution values, and explains channel timing ([#949](https://github.com/salesforce/sf-pi/issues/949)) ([803bbbb](https://github.com/salesforce/sf-pi/commit/803bbbb799d42f75e94efe657a16b9ba0967025d))
+
+## [0.362.0](https://github.com/salesforce/sf-pi/compare/v0.361.0...v0.362.0) (2026-11-20)
+
+
+### Features
+
+* **sf-fin:** conversation tests with expectations, and observe for Fin on Salesforce Cases ([#947](https://github.com/salesforce/sf-pi/issues/947)) ([f26757a](https://github.com/salesforce/sf-pi/commit/f26757a9c3848cae6141adb29ed0d6d60f89a326))
+
+## [0.361.0](https://github.com/salesforce/sf-pi/compare/v0.360.0...v0.361.0) (2026-11-20)
+
+
+### Features
+
+* **sf-fin:** connector lifecycle, auth tokens, agent status, and reference checks ([#945](https://github.com/salesforce/sf-pi/issues/945)) ([06a583e](https://github.com/salesforce/sf-pi/commit/06a583ea7271012d36d9507dbb0b67bf7e2190d9))
+
+## [0.360.0](https://github.com/salesforce/sf-pi/compare/v0.359.0...v0.360.0) (2026-11-20)
+
+
+### Features
+
+* **sf-fin:** go-live readiness for Fin for Salesforce Cases and Enhanced Email ([#942](https://github.com/salesforce/sf-pi/issues/942)) ([a398e36](https://github.com/salesforce/sf-pi/commit/a398e366304bfb130bd70966c85533529a1b0dc4))
+
+
+### Bug Fixes
+
+* **sf-llm-gateway:** a slow openssl check no longer rejects a valid CA bundle ([#944](https://github.com/salesforce/sf-pi/issues/944)) ([d7d8fad](https://github.com/salesforce/sf-pi/commit/d7d8fad11eb5ab5a7a6aa1276f52286f334ed0d4))
+
+## [0.359.0](https://github.com/salesforce/sf-pi/compare/v0.358.0...v0.359.0) (2026-11-20)
+
+
+### Features
+
+* **sf-fin:** Result Cards for every sf_fin call, with live progress ([#940](https://github.com/salesforce/sf-pi/issues/940)) ([7bc68bb](https://github.com/salesforce/sf-pi/commit/7bc68bb5fbe48917cf9a9257dbb9abf3b17cbf94))
+
+## [0.358.0](https://github.com/salesforce/sf-pi/compare/v0.357.1...v0.358.0) (2026-11-20)
+
+
+### Features
+
+* **sf-fin:** adopt Fin CLI 0.16 — draft simulations, draft publish, full surface map ([#938](https://github.com/salesforce/sf-pi/issues/938)) ([7be10d9](https://github.com/salesforce/sf-pi/commit/7be10d9ef0c3383524d2f7b45063f5a6f409d531))
+
+## [0.357.1](https://github.com/salesforce/sf-pi/compare/v0.357.0...v0.357.1) (2026-11-20)
+
+
+### Bug Fixes
+
+* **sf-fin:** accurate procedure round-trip, safe simulation re-uploads, and publish trigger guidance ([#936](https://github.com/salesforce/sf-pi/issues/936)) ([802658f](https://github.com/salesforce/sf-pi/commit/802658ffade71bfaaff06b9ae23539205da6a9dd))
+
+## [0.357.0](https://github.com/salesforce/sf-pi/compare/v0.356.0...v0.357.0) (2026-11-19)
+
+
+### Features
+
+* **sf-fin:** enable Digital Experiences and check FeedItem.Visibility in readiness ([#934](https://github.com/salesforce/sf-pi/issues/934)) ([94a1b8a](https://github.com/salesforce/sf-pi/commit/94a1b8a3426a4727da61d5293bdc0a0994f262c8))
+
+## [0.356.0](https://github.com/salesforce/sf-pi/compare/v0.355.1...v0.356.0) (2026-11-19)
+
+
+### Features
+
+* **sf-fin:** automate the audit-field setting and Fin's Connect flow ([#932](https://github.com/salesforce/sf-pi/issues/932)) ([7c3b1cb](https://github.com/salesforce/sf-pi/commit/7c3b1cbcdebfd26819d0bdace0c2d315662b051c))
+
+## [0.355.1](https://github.com/salesforce/sf-pi/compare/v0.355.0...v0.355.1) (2026-11-19)
+
+
+### Bug Fixes
+
+* **sf-fin:** confirm package installs from Installed Packages ([#930](https://github.com/salesforce/sf-pi/issues/930)) ([bc91155](https://github.com/salesforce/sf-pi/commit/bc9115514994268f69bece7f9f3b923fc712f6ca))
+
+## [0.355.0](https://github.com/salesforce/sf-pi/compare/v0.354.0...v0.355.0) (2026-11-19)
+
+
+### Features
+
+* **sf-fin:** set up Fin for Salesforce in an explicit org ([#927](https://github.com/salesforce/sf-pi/issues/927)) ([4be6695](https://github.com/salesforce/sf-pi/commit/4be66954b50ad487123d18d6fe4b92d56701f0f2))
 
 ## [0.354.0](https://github.com/salesforce/sf-pi/compare/v0.353.0...v0.354.0) (2026-11-11)
 

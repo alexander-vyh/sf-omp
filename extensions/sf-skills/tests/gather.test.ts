@@ -8,13 +8,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { buildSkillCatalog } from "../lib/catalog.ts";
 import { gatherCatalogInput, type GatherDeps } from "../lib/gather.ts";
 import { nativeSkillSettingsPath } from "../../../lib/common/skill-sources/skill-settings.ts";
 import { upsertSource } from "../../../lib/common/skill-sources/source-registry.ts";
 import { updateSkillSources } from "../../../lib/common/skill-sources/skill-sources.ts";
 import * as YAML from "yaml";
 import { nativeTestDir } from "./native-fixture.ts";
-import { buildSkillCatalog } from "../lib/catalog.ts";
 
 const tempDirs: string[] = [];
 const AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
@@ -229,6 +229,86 @@ describe("gatherCatalogInput", () => {
     expect(afv).toBeDefined();
     expect(afv!.gate).toBe("seen"); // managed install on disk stays visible
     expect(afv!.skills.map((s) => s.name)).toContain("generating-apex");
+  });
+
+  it("does not count the managed clone as a conflict with its own effective tree (#920)", async () => {
+    const home = tmp("sf-gather-home-");
+    const cwd = tmp("sf-gather-cwd-");
+    const agentDir = path.join(home, ".pi", "agent");
+    process.env[AGENT_DIR_ENV] = agentDir;
+
+    // The effective tree is stamped from the clone; only the effective tree is wired.
+    const cloneRoot = path.join(agentDir, "sf-skills", "forcedotcom", "skills");
+    const effectiveRoot = path.join(agentDir, "sf-skills", "effective", "skills");
+    for (const name of ["generating-apex", "deploying-metadata"]) {
+      writeSkill(cloneRoot, name);
+      writeSkill(effectiveRoot, name);
+    }
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(
+      nativeSkillSettingsPath("global", cwd),
+      YAML.stringify({ skills: { customDirectories: [effectiveRoot] } }),
+    );
+    const effectiveFiles = ["generating-apex", "deploying-metadata"].map((name) =>
+      path.join(effectiveRoot, name, "SKILL.md"),
+    );
+
+    const input = await gatherCatalogInput({
+      cwd,
+      deps: fakeDeps({
+        loadSkills: async () => ({
+          skills: effectiveFiles.map((filePath) => ({
+            name: path.basename(path.dirname(filePath)),
+            filePath,
+          })),
+          warnings: [],
+        }),
+      }),
+    });
+    const catalog = buildSkillCatalog(input);
+
+    expect(catalog.conflicts).toEqual([]);
+    // The clone stays visible as the library's source, but out of conflicts.
+    const clone = catalog.sources.find((s) => s.rootPath === path.normalize(cloneRoot));
+    expect(clone?.counts.total).toBe(2);
+    expect(clone?.counts.conflictLosers).toBe(0);
+  });
+
+  it("still reports a real conflict beside the managed library", async () => {
+    const home = tmp("sf-gather-home-");
+    const cwd = tmp("sf-gather-cwd-");
+    const agentDir = path.join(home, ".pi", "agent");
+    process.env[AGENT_DIR_ENV] = agentDir;
+
+    const cloneRoot = path.join(agentDir, "sf-skills", "forcedotcom", "skills");
+    const effectiveRoot = path.join(agentDir, "sf-skills", "effective", "skills");
+    writeSkill(cloneRoot, "generating-apex");
+    const winner = writeSkill(effectiveRoot, "generating-apex");
+    // A user copy of the same skill in an auto-discovered root is a real conflict.
+    writeSkill(path.join(agentDir, "skills"), "generating-apex");
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(
+      nativeSkillSettingsPath("global", cwd),
+      YAML.stringify({ skills: { customDirectories: [effectiveRoot] } }),
+    );
+
+    const input = await gatherCatalogInput({
+      cwd,
+      deps: fakeDeps({
+        loadSkills: async () => ({
+          skills: [{ name: "generating-apex", filePath: winner }],
+          warnings: [],
+        }),
+      }),
+    });
+    const catalog = buildSkillCatalog(input);
+
+    expect(catalog.conflicts.map((c) => c.name)).toEqual(["generating-apex"]);
+    const copies = catalog.conflicts[0]!.copies.map((c) => path.normalize(c.filePath));
+    expect(copies).not.toContain(
+      path.normalize(path.join(cloneRoot, "generating-apex", "SKILL.md")),
+    );
+    expect(copies).toHaveLength(2);
   });
 
   it("groups scanned duplicate copies even when native loader names are namespaced", async () => {

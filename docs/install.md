@@ -40,6 +40,8 @@ and reproducible compatibility tests. It does not install the launcher’s OMP b
 
 ## 3. Install or update Salesforce CLI
 
+Use npm as the single installation and update path:
+
 ```bash
 npm install --global @salesforce/cli@latest
 sf --version
