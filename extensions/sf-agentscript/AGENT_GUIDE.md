@@ -59,7 +59,7 @@ Heavy artifacts remain on disk:
 - eval run status/failures/synthesized traces under `.pi/state/sf-agentscript/**`
 - optional review reports at `output_path`
 
-Evaluation API batches use org auth first and retry an HTTP 401 once with Agentforce named-user auth. This does not change the org connection used for version lookup or seed SOQL, and incomplete batches still block release evidence.
+Multi-turn scenarios send one message per request in the same session. Only an explicit HTTP 401 credential rejection permits retrying a segmented request; earlier turns are never replayed. Consult [eval evidence](docs/eval.md) for raw attempts and incomplete runs.
 
 ## Production observability handoff
 

@@ -82,6 +82,18 @@ export interface EvalStep {
 
 export interface EvalApiResponse {
   results?: TestResult[];
+  /** Authoritative wire evidence for turn-bounded requests, before HTML decoding. */
+  segment_evidence?: EvalSegmentEvidence[];
+}
+
+export interface EvalSegmentEvidence {
+  batch_index: number;
+  segment_index: number;
+  attempt: number;
+  request: { tests: EvalTest[] };
+  status: number;
+  body: unknown;
+  endpoint: string;
 }
 
 export interface EvalBatchFailure {

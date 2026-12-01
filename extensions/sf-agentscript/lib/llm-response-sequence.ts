@@ -156,8 +156,8 @@ function isMirroredSafetyAlias(first: RawLlmEvent, second: RawLlmEvent): boolean
   const firstAgent = normalizedLabel(first.agent_name);
   const secondAgent = normalizedLabel(second.agent_name);
   const labelsMatch =
-    (firstAgent === "agentrouter" && SYSTEM_SAFETY_AGENTS.has(secondAgent)) ||
-    (secondAgent === "agentrouter" && SYSTEM_SAFETY_AGENTS.has(firstAgent));
+    (isSafetyRouterProjection(first, firstAgent) && SYSTEM_SAFETY_AGENTS.has(secondAgent)) ||
+    (isSafetyRouterProjection(second, secondAgent) && SYSTEM_SAFETY_AGENTS.has(firstAgent));
   if (!labelsMatch) return false;
 
   const firstStart = finiteNumber(first.startExecutionTime);
@@ -186,6 +186,13 @@ function isMirroredSafetyAlias(first: RawLlmEvent, second: RawLlmEvent): boolean
     secondResponse !== undefined &&
     firstPrompt === secondPrompt &&
     firstResponse === secondResponse
+  );
+}
+
+function isSafetyRouterProjection(event: RawLlmEvent, agent: string): boolean {
+  return (
+    agent === "agentrouter" ||
+    (agent === "research" && normalizedLabel(event.prompt_name) === "researchprompt")
   );
 }
 

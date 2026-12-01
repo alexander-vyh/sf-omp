@@ -50,7 +50,7 @@ export async function callEval(
   conn: Connection,
   tests: EvalTest[],
   headers: EvalApiHeaders,
-  opts?: { timeoutMs?: number; signal?: AbortSignal },
+  opts?: { timeoutMs?: number; signal?: AbortSignal; maxRetries?: number },
 ): Promise<SfapResponse<EvalApiResponse>> {
   return sfapRequest<EvalApiResponse>(conn, {
     url: EVAL_URL,
@@ -58,7 +58,7 @@ export async function callEval(
     headers: buildEvalHeaders(headers),
     body: { tests },
     timeoutMs: opts?.timeoutMs ?? 300_000,
-    maxRetries: 2,
+    maxRetries: opts?.maxRetries ?? 2,
     retryOnTimeout: false,
     signal: opts?.signal,
     fallback: true,

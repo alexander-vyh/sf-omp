@@ -154,7 +154,7 @@ extension parity on every push and pull request.
 | Node.js `>=22.19` | `package.json` engines, preinstall check, and doctor diagnostics                |
 | OMP runtime       | native launcher; exact 19.3.0 compatibility checks in smoke and parity          |
 | npm client        | no independent engine/package-manager floor; CI uses the npm bundled by Node 24 |
-| Operating system  | macOS only; the required `validate` job runs on Apple Silicon (`macos-15`)      |
+| Operating system  | macOS only; the required `validate` job runs on Apple Silicon (`macos-26`)      |
 
 ## Next step
 

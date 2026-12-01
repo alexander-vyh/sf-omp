@@ -44,7 +44,7 @@
         "Deferred quality repair uses OMP's session_stop boundary and native additionalContext; unchanged signatures stop repair and OMP bounds continuations.",
         "Global per-rule quality toggles dynamically control reporting, repair, metrics, and local-file publication gating without a reload.",
         "Quality cards show every finding header by default; overlong variable descriptions gate publication, while official instruction-template diagnostics remain pre-activation recommendations.",
-        "Eval batches retry a rejected org credential once with Agentforce named-user auth; org reads retain the normal @salesforce/core connection and tokens are never logged or persisted.",
+        "Eval requests retry a rejected org credential once with Agentforce named-user auth; org reads retain the normal @salesforce/core connection and tokens are never logged or persisted.",
         "Local-first: one cached official Agent Script parse/lint/index/compile pass owns each source identity before any network call; mutable documents are created only for mutation paths.",
         "Diagnostics and code actions use deterministic source-bound identities; stale, missing, or ambiguous quick fixes are refused, and official provider availability is explicit.",
         "Structure, quality, and review are agent-type-aware: ordinary agents use start_agent, while GoalBasedAgent uses its orchestrator and projects workflows, triggers, bundles, and local actions.",
@@ -59,7 +59,7 @@
         "Runtime smoke narrows VoiceCall by the optional phone number and correlates AgentWork through WorkItemId instead of combining unrelated latest records.",
         "Publication always creates an inactive version; activation requires complete exact-org, exact-BotVersion generated-baseline evidence plus the current designated release suite when configured.",
         "Untested activation is a distinct Guardrail Safety Envelope; acknowledge_untested_activation is intent, never approval.",
-        "5xx-only retry on POST avoids amplifying server-side overload (no Retry-After contract on the Eval API); client-side Eval API batch timeouts are terminal and configurable through batch_timeout_ms.",
+        "Multi-turn evals send one message per scenario per request in the same session and preserve raw attempts. Segmented requests are not retried on 5xx; standalone batches retain 5xx retries. Client-side request timeouts are terminal and configurable through batch_timeout_ms.",
         "Preview sessions land under .sfdx/agents/** (sf-guardrail carve-out); rest of .sfdx/** stays blocked."
       ],
       "referenceRoots": [
@@ -73,7 +73,7 @@
     "entry": "extensions/sf-agentscript/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 38725
+    "srcLoc": 39112
   },
   {
     "id": "sf-apex",

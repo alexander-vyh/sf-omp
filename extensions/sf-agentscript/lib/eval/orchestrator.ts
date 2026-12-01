@@ -24,6 +24,7 @@ import path from "node:path";
 import type { Connection } from "@salesforce/core";
 import { connForAgentApi } from "../agent-api-auth.ts";
 import { callEval, type EvalApiHeaders, splitIntoBatches } from "./eval-client.ts";
+import { executeSegmentedBatch, needsEvalSegmentation } from "./segments.ts";
 import { collectPlanKeys, fetchTracesConcurrent, type PlanKey } from "./trace-client.ts";
 import { synthesizeTracesFromMerged } from "./synthesize-trace.ts";
 import {
@@ -67,6 +68,7 @@ import type {
   EvalApiResponse,
   EvalBatchFailure,
   EvalSpec,
+  EvalSegmentEvidence,
   EvalTest,
   FailureRecord,
   LatencySummary,
@@ -234,17 +236,21 @@ interface RunEvalBatchesOptions {
   log: (message: string) => void;
   timings?: TimingCollector;
   recordProgress: (returnedTests: number) => Promise<void>;
+  recordSegmentEvidence: (evidence: EvalSegmentEvidence[]) => Promise<void>;
 }
 
 interface RunEvalBatchesResult {
   results: Array<EvalApiResponse["results"]>;
   batchFailures: EvalBatchFailure[];
+  segmentEvidence: EvalSegmentEvidence[];
 }
 
 async function runEvalBatches(options: RunEvalBatchesOptions): Promise<RunEvalBatchesResult> {
   const { batches, log, timings } = options;
   const results: Array<EvalApiResponse["results"]> = new Array(batches.length).fill(null);
   const batchFailures: EvalBatchFailure[] = [];
+  const segmentEvidence: EvalSegmentEvidence[] = [];
+  let evidenceQueue = Promise.resolve();
   const sema = makeSemaphore(options.concurrency);
   let namedUserConn: Promise<Connection> | undefined;
   let stopped = false;
@@ -257,53 +263,85 @@ async function runEvalBatches(options: RunEvalBatchesOptions): Promise<RunEvalBa
           try {
             log(`  batch ${index + 1}/${batches.length}: started (${batch.length} test(s))`);
             throwIfAborted(options.signal);
-            const requestOptions = { timeoutMs: options.batchTimeoutMs, signal: options.signal };
-            const conn = namedUserConn ? await namedUserConn : options.conn;
-            let response = await callEval(conn, batch, options.headers, requestOptions);
-            if (conn === options.conn && response.status === 401) {
-              // The rejected credential did not execute the batch. Retry once with
-              // the named-user JWT; leave other HTTP failures unchanged.
-              namedUserConn ??= connForAgentApi(options.targetOrg, { signal: options.signal }).then(
-                (auth) => auth.conn,
-              );
-              response = await callEval(
-                await namedUserConn,
-                batch,
-                options.headers,
-                requestOptions,
-              );
-            }
-            // Another concurrent batch may already have failed while this
-            // request was in flight. Do not emit timings, logs, results, or
-            // progress after the Run has started terminalization.
-            if (stopped) throw firstError;
-            if (response.status === 499) {
+            const segmented = batch.some(needsEvalSegmentation);
+            const request = async (tests: EvalTest[], phase: number) => {
+              if (stopped) throw firstError;
               throwIfAborted(options.signal);
-              throw new EvalRunCancelledError();
-            }
-            if (timings) {
-              timings.add("sfap_endpoint_cache", 0, {
-                cache: response.endpoint_cache,
-                endpoint: response.endpoint,
-              });
-            }
-            if (response.status >= 200 && response.status < 300) {
-              results[index] = response.body.results ?? [];
-              if (batches.length > 1) {
-                log(
-                  `  batch ${index + 1}/${batches.length}: ${(results[index] ?? []).length} tests complete`,
-                );
+              const requestOptions = {
+                timeoutMs: options.batchTimeoutMs,
+                signal: options.signal,
+                // An executed segment may have sent a message before a 5xx.
+                // Only an explicit credential rejection is safe to retry.
+                ...(segmented ? { maxRetries: 0 } : {}),
+              };
+              const conn = namedUserConn ? await namedUserConn : options.conn;
+              const send = async (connection: Connection, attempt: number) => {
+                throwIfAborted(options.signal);
+                const response = await callEval(connection, tests, options.headers, requestOptions);
+                if (segmented) {
+                  segmentEvidence.push({
+                    batch_index: index,
+                    segment_index: phase,
+                    attempt,
+                    request: { tests },
+                    status: response.status,
+                    body: response.body,
+                    endpoint: response.endpoint,
+                  });
+                  const snapshot = segmentEvidence.slice();
+                  evidenceQueue = evidenceQueue.then(() => options.recordSegmentEvidence(snapshot));
+                  await evidenceQueue;
+                }
+                if (stopped) throw firstError;
+                throwIfAborted(options.signal);
+                if (response.status === 499) throw new EvalRunCancelledError();
+                if (timings) {
+                  timings.add("sfap_endpoint_cache", 0, {
+                    cache: response.endpoint_cache,
+                    endpoint: response.endpoint,
+                  });
+                }
+                return response;
+              };
+              let response = await send(conn, 0);
+              if (conn === options.conn && response.status === 401) {
+                // Retry only the rejected request, never any preceding phase.
+                namedUserConn ??= connForAgentApi(options.targetOrg, {
+                  signal: options.signal,
+                }).then((auth) => auth.conn);
+                response = await send(await namedUserConn, 1);
               }
+              return response;
+            };
+            if (segmented) {
+              const segmentedResult = await executeSegmentedBatch(batch, request);
+              results[index] = segmentedResult.results;
+              batchFailures.push(
+                ...segmentedResult.failures.map((failure) => ({
+                  batch_index: index,
+                  ...failure,
+                })),
+              );
             } else {
-              batchFailures.push({
-                batch_index: index,
-                status: response.status,
-                test_ids: batch.map((test) => test.id),
-                body: response.body,
-              });
-              const snippet = JSON.stringify(response.body).slice(0, 1500);
-              log(`  batch ${index + 1}/${batches.length}: HTTP ${response.status}  ${snippet}`);
-              results[index] = [];
+              const response = await request(batch, 0);
+              if (response.status >= 200 && response.status < 300) {
+                results[index] = response.body.results ?? [];
+              } else {
+                batchFailures.push({
+                  batch_index: index,
+                  status: response.status,
+                  test_ids: batch.map((test) => test.id),
+                  body: response.body,
+                });
+                const snippet = JSON.stringify(response.body).slice(0, 1500);
+                log(`  batch ${index + 1}/${batches.length}: HTTP ${response.status}  ${snippet}`);
+                results[index] = [];
+              }
+            }
+            if (batches.length > 1) {
+              log(
+                `  batch ${index + 1}/${batches.length}: ${(results[index] ?? []).length} tests complete`,
+              );
             }
             await options.recordProgress((results[index] ?? []).length);
           } catch (error) {
@@ -320,7 +358,7 @@ async function runEvalBatches(options: RunEvalBatchesOptions): Promise<RunEvalBa
 
   if (timings) await timings.time("eval_batches", execute);
   else await execute();
-  return { results, batchFailures };
+  return { results, batchFailures, segmentEvidence };
 }
 
 async function resolveIdsForInjection(
@@ -675,7 +713,7 @@ export async function runEval(opts: RunEvalOptions): Promise<RunEvalResult> {
       );
       return statusQueue;
     };
-    const { results, batchFailures } = await runEvalBatches({
+    const { results, batchFailures, segmentEvidence } = await runEvalBatches({
       conn: opts.conn,
       targetOrg: opts.targetOrg,
       batches,
@@ -686,14 +724,25 @@ export async function runEval(opts: RunEvalOptions): Promise<RunEvalResult> {
       log,
       timings: opts.timings,
       recordProgress: recordBatchProgress,
+      recordSegmentEvidence: async (evidence) => {
+        if (runDir) {
+          // Persist after each attempt, including rejected auth and partial runs.
+          await writeFile(
+            path.join(runDir, "eval-segments.json"),
+            JSON.stringify(evidence, null, 2),
+          );
+        }
+      },
     });
-    const failedBatches = batchFailures.length;
+    const failedBatches = new Set(batchFailures.map((failure) => failure.batch_index)).size;
 
     // 4. Merge + HTML-decode
     const mergedRaw: EvalApiResponse = { results: results.flatMap((r) => r ?? []) };
     const merged = opts.timings
       ? await opts.timings.time("decode_eval_response", () => deepDecode(mergedRaw))
       : deepDecode(mergedRaw);
+    // Decoding is a derived view. Never decode or synthesize raw wire provenance.
+    if (segmentEvidence.length > 0) merged.segment_evidence = segmentEvidence;
     const returnedTestIds = new Set(
       (merged.results ?? []).map((test) => test.id).filter((id): id is string => !!id),
     );
