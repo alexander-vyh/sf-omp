@@ -121,6 +121,39 @@ describe("buildLlmResponseSequence", () => {
     expect(rendered).toContain("mirrored alias of 1");
   });
 
+  test.each(["Prompt_Injection", "Inappropriate_Content"])(
+    "recognizes the Research projection of %s without hiding a distinct prompt",
+    (safetyAgent) => {
+      const prompt = JSON.stringify([{ role: "user", content: "Example question" }]);
+      const response = jsonResponse("Safe refusal");
+      const research = {
+        agent_name: "Research",
+        prompt_name: "Research_prompt",
+        prompt_content: prompt,
+        prompt_response: response,
+        startExecutionTime: 2000,
+        endExecutionTime: 2100,
+      };
+      const safety = {
+        ...research,
+        agent_name: safetyAgent,
+        prompt_name: `${safetyAgent}_prompt`,
+        endExecutionTime: 2099,
+      };
+      const mirrored = buildLlmResponseSequence([[research, safety]], "Safe refusal");
+      expect(mirrored.raw_non_empty_content_count).toBe(2);
+      expect(mirrored.non_empty_content_count).toBe(1);
+      expect(mirrored.events[1].mirrored_alias_of).toBe(0);
+      expect(mirrored.integrity.status).toBe("pass");
+
+      const distinct = buildLlmResponseSequence([
+        [research, { ...safety, prompt_content: "Different safety prompt" }],
+      ]);
+      expect(distinct.non_empty_content_count).toBe(2);
+      expect(distinct.integrity.status).toBe("warning");
+    },
+  );
+
   test("allows one millisecond end-time drift for strict safety aliases", () => {
     const prompt = "system safety prompt";
     const response = jsonResponse("Safe refusal");
