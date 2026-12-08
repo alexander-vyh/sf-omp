@@ -25,9 +25,9 @@ cd /path/to/your/salesforce-project
 /path/to/sf-omp/tools/bin/omp
 ```
 
-Provider authentication reuses your existing global OMP logins. OMP UI and
-settings stay local to this checkout. Full setup, including Salesforce CLI,
-managed skills, and language servers, is in [Install](./docs/install.md).
+Provider authentication reuses your existing global OMP logins. The launcher
+also inherits global advisor preferences; other OMP settings and session state
+stay local. See [Install](./docs/install.md) for the full setup.
 
 With direnv enabled, `omp update` and `omp update --check` work normally inside
 this checkout, even with local changes. They update the native binary, not
@@ -74,6 +74,7 @@ permissions; installing packages cannot supply those.
 - OMP configuration, profiles, agent state, native addon cache, and Bun/npm caches live under ignored `.runtime/`. Global extension discovery is disabled; the root `package.json` `pi.extensions` list selects the extensions.
 - Normal launches keep your real HOME, XDG tool configuration, and Salesforce CLI authentication.
 - Global OMP provider credentials and account policies are shared through OMP's native authenticated broker; the credential database is never copied or symlinked. Global extensions, plugin configuration, and conversation history are not imported.
+- At launch, the launcher reads `advisor`, `modelRoles.advisor`, `retry.fallbackChains.advisor`, and `tier.advisor` from the normal OMP config. These values override the corresponding SF settings without writing anything back. `WATCHDOG` files and other settings stay separate. Restart `sf-omp` to pick up changes.
 
 ## How parity is proven
 
@@ -81,7 +82,7 @@ permissions; installing packages cannot supply those.
 | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `npm run parity:omp` | Each extension, loaded alone in real OMP, registers every manifest command, tool, provider, and supported event  |
 | `npm run smoke:omp`  | One real OMP process loads all extensions and calls their registered tools, commands, and hooks against fixtures |
-| `npm run smoke:auth` | Shared global OMP auth through the native broker, with invented credentials                                      |
+| `npm run smoke:auth` | Shared global OMP auth and advisor preferences, verified with invented credentials                               |
 | `npm test`           | The full SF Pi unit suite                                                                                        |
 
 `parity:omp` compares results with `scripts/omp-parity-baseline.json` and fails

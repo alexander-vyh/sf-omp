@@ -144,6 +144,9 @@ const checks: Record<string, boolean> = {
   localDatabaseAndSessions: false,
   accountPoliciesInherited: false,
   unrelatedGlobalSettingsExcluded: false,
+  advisorSettingsInherited: false,
+  advisorRoleAndFallbackInherited: false,
+  unrelatedRolesAndFallbacksExcluded: false,
   globalExtensionNotLoaded: false,
   fixtureConfigAndExtensionsUnchanged: false,
   noGlobalBrokerTokenFile: false,
@@ -203,6 +206,11 @@ try {
       "compaction:",
       "  enabled: false",
       "retry:",
+      "  fallbackChains:",
+      "    advisor:",
+      "      - openai/gpt-4o",
+      "    default:",
+      "      - openai/gpt-4o-mini",
       `  usageReservePct: ${reservePct}`,
       "auth:",
       "  accountPolicies:",
@@ -211,6 +219,14 @@ try {
       `        email: ${fixtureEmail}`,
       `      priority: ${accountPolicy.priority}`,
       `      reservePct: ${accountPolicy.reservePct}`,
+      "advisor:",
+      "  enabled: true",
+      "  reviewMode: agent-end",
+      "modelRoles:",
+      "  advisor: openai/gpt-4o-mini",
+      "  smol: openai/gpt-4o",
+      "tier:",
+      "  advisor: priority",
       "extensions:",
       `  - ${JSON.stringify(sentinelPath)}`,
       "",
@@ -415,6 +431,9 @@ try {
     host.clientHasNoCredentialRows === true;
   checks.accountPoliciesInherited = host.accountPoliciesInherited === true;
   checks.unrelatedGlobalSettingsExcluded = host.unrelatedGlobalSettingsExcluded === true;
+  checks.advisorSettingsInherited = host.advisorSettingsInherited === true;
+  checks.advisorRoleAndFallbackInherited = host.advisorRoleAndFallbackInherited === true;
+  checks.unrelatedRolesAndFallbacksExcluded = host.unrelatedRolesAndFallbacksExcluded === true;
   checks.globalExtensionNotLoaded = !(await Bun.file(sentinelMarker).exists());
   checks.fixtureConfigAndExtensionsUnchanged =
     JSON.stringify(before) === JSON.stringify(await snapshot(globalConfigRoot));
@@ -435,6 +454,9 @@ try {
       checks.localDatabaseAndSessions &&
       checks.accountPoliciesInherited &&
       checks.unrelatedGlobalSettingsExcluded &&
+      checks.advisorSettingsInherited &&
+      checks.advisorRoleAndFallbackInherited &&
+      checks.unrelatedRolesAndFallbacksExcluded &&
       checks.globalExtensionNotLoaded &&
       checks.fixtureConfigAndExtensionsUnchanged &&
       checks.noGlobalBrokerTokenFile,

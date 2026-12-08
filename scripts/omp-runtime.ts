@@ -166,8 +166,8 @@ export function runtimeEnvironment(stateRoot?: string): NodeJS.ProcessEnv {
   const agentBrowser = agentBrowserToolchain();
   if (agentBrowser.binDir) env.PATH = `${agentBrowser.binDir}${path.delimiter}${env.PATH}`;
   if (agentBrowser.chrome) env.AGENT_BROWSER_EXECUTABLE_PATH ??= agentBrowser.chrome;
-  // Global config overlays can include extensions; the auth bridge supplies
-  // only its own policy overlay explicitly, never the inherited whole config.
+  // Never forward arbitrary global overlays: the launcher projects shared
+  // settings explicitly, without importing global extensions or plugin config.
   for (const name of [
     "OMP_PROFILE",
     "PI_PROFILE",

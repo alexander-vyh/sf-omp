@@ -11,7 +11,13 @@ import {
   loadEffectiveAuthAccountPolicyConfig,
   resolveEffectiveSettings,
 } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
+import {
+  cfgAdvisorEnabled,
+  cfgAdvisorReviewMode,
+} from "@oh-my-pi/pi-coding-agent/advisor/settings";
+import { cfgModelRoles } from "@oh-my-pi/pi-coding-agent/config/model-settings";
 import { cfgCompactionEnabled } from "@oh-my-pi/pi-coding-agent/session/context-settings";
+import { cfgRetryFallbackChains, cfgTierAdvisor } from "@oh-my-pi/pi-coding-agent/session/settings";
 import {
   accountPolicy,
   refreshMaterial,
@@ -67,6 +73,9 @@ export default function authHostObserver(pi: ExtensionAPI): void {
     clientHasNoCredentialRows: false,
     accountPoliciesInherited: false,
     unrelatedGlobalSettingsExcluded: false,
+    advisorSettingsInherited: false,
+    advisorRoleAndFallbackInherited: false,
+    unrelatedRolesAndFallbacksExcluded: false,
     noExternalRequests: true,
   };
   const blockedHosts = new Set<string>();
@@ -195,6 +204,24 @@ export default function authHostObserver(pi: ExtensionAPI): void {
         inherited.priority === accountPolicy.priority &&
         inherited.reservePct === accountPolicy.reservePct;
       report.unrelatedGlobalSettingsExcluded = cfgCompactionEnabled.get(settings) === true;
+      const roles = cfgModelRoles.get(settings);
+      const chains = cfgRetryFallbackChains.get(settings);
+      // Assert the imported preferences, not any advisor overrides applied by RPC mode.
+      report.advisorSettingsInherited =
+        settings.underlyingValue(cfgAdvisorEnabled) === true &&
+        settings.underlyingValue(cfgAdvisorReviewMode) === "agent-end" &&
+        settings.underlyingValue(cfgTierAdvisor) === "priority";
+      report.advisorRoleAndFallbackInherited =
+        settings.getModelRole("advisor") === "openai/gpt-4o-mini" &&
+        JSON.stringify(chains.advisor) === JSON.stringify(["openai/gpt-4o"]);
+      report.unrelatedRolesAndFallbacksExcluded =
+        roles.smol === undefined && chains.default === undefined;
+      requireTrue(
+        report.advisorSettingsInherited &&
+          report.advisorRoleAndFallbackInherited &&
+          report.unrelatedRolesAndFallbacksExcluded,
+        "Native host advisor inheritance is not the exact allowlist.",
+      );
       requireTrue(report.accountPoliciesInherited, "Native host lost global auth routing policy.");
       requireTrue(
         report.unrelatedGlobalSettingsExcluded,

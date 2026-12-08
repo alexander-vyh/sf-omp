@@ -12,8 +12,9 @@ import { createBrokerAuthStorage } from "@oh-my-pi/pi-coding-agent/cli/auth-brok
 import {
   loadEffectiveAuthAccountPolicyConfig,
   resolveAuthBrokerConfig,
+  resolveEffectiveSettings,
 } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
-import { getAgentDbPath, VERSION } from "@oh-my-pi/pi-utils";
+import { getAgentDbPath, isRecord, VERSION } from "@oh-my-pi/pi-utils";
 import { setTransports } from "@oh-my-pi/pi-utils/logger";
 
 setTransports({ console: false, file: false });
@@ -53,8 +54,23 @@ process.on("SIGINT", () => {});
 let failure = "Could not resolve global OMP auth. Check its broker configuration and token source.";
 try {
   const configured = await resolveAuthBrokerConfig();
-  failure = "Could not load global OMP auth account policies.";
-  const policies = await loadEffectiveAuthAccountPolicyConfig();
+  failure = "Could not load shared OMP preferences and account policies.";
+  const settings = await resolveEffectiveSettings();
+  const policies = await loadEffectiveAuthAccountPolicyConfig({ settings });
+  const { advisor, modelRoles, retry, tier } = settings.getPersistedGlobalSettings() ?? {};
+  const fallbackChains = isRecord(retry) ? retry.fallbackChains : undefined;
+  // Only import the shared advisor preferences from the saved global layer.
+  // Model-specific and default retry routes also affect the primary; keep them local.
+  const settingsOverlay = {
+    auth: { accountPolicies: policies.accountPolicies },
+    advisor: isRecord(advisor) ? advisor : undefined,
+    modelRoles: { advisor: isRecord(modelRoles) ? modelRoles.advisor : undefined },
+    retry: {
+      usageReservePct: policies.defaultReservePct,
+      fallbackChains: { advisor: isRecord(fallbackChains) ? fallbackChains.advisor : undefined },
+    },
+    tier: { advisor: isRecord(tier) ? tier.advisor : undefined },
+  };
   if (configured) {
     failure =
       "Could not authenticate with the configured global OMP auth broker; no local fallback was used.";
@@ -63,7 +79,7 @@ try {
     reply({
       OMP_AUTH_BROKER_URL: configured.url,
       OMP_AUTH_BROKER_TOKEN: configured.token,
-      ...policies,
+      settingsOverlay,
     });
   } else {
     failure =
@@ -85,7 +101,7 @@ try {
       trustProxyHeaders: false,
       version: VERSION,
     });
-    reply({ OMP_AUTH_BROKER_URL: broker.url, OMP_AUTH_BROKER_TOKEN: token, ...policies });
+    reply({ OMP_AUTH_BROKER_URL: broker.url, OMP_AUTH_BROKER_TOKEN: token, settingsOverlay });
   }
 } catch {
   // Native/config errors may embed command output or secrets. Report the phase,

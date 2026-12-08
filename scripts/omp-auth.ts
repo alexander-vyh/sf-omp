@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { localBunExecutable, ROOT } from "./omp-runtime.ts";
@@ -24,15 +25,27 @@ export async function connectGlobalAuth(
   const bun = localBunExecutable();
   const runtime = path.join(ROOT, ".runtime");
   const cache = path.join(runtime, "cache");
+  const helperEnvironment: NodeJS.ProcessEnv = {
+    ...environment,
+    PI_NATIVES_DIR: path.join(runtime, "omp", "natives"),
+    BUN_INSTALL_CACHE_DIR: path.join(cache, "bun"),
+    npm_config_cache: path.join(cache, "npm"),
+  };
+  // A relaunch from inside SF OMP inherits its isolated roots. Do not use them
+  // as the global config or auth source; preserve other caller-selected roots.
+  const sfConfigRoot = path.join(runtime, "omp");
+  if (helperEnvironment.PI_CODING_AGENT_DIR === path.join(sfConfigRoot, "agent")) {
+    delete helperEnvironment.PI_CODING_AGENT_DIR;
+    if (
+      helperEnvironment.PI_CONFIG_DIR &&
+      path.resolve(environment.HOME ?? homedir(), helperEnvironment.PI_CONFIG_DIR) === sfConfigRoot
+    ) {
+      delete helperEnvironment.PI_CONFIG_DIR;
+    }
+  }
   const helper = spawn(bun, [path.join(ROOT, "scripts", "omp-auth-broker.ts")], {
     cwd: process.cwd(),
-    // Preserve the original global auth roots/profiles, not runtimeEnvironment().
-    env: {
-      ...environment,
-      PI_NATIVES_DIR: path.join(runtime, "omp", "natives"),
-      BUN_INSTALL_CACHE_DIR: path.join(cache, "bun"),
-      npm_config_cache: path.join(cache, "npm"),
-    },
+    env: helperEnvironment,
     // fd 3 is private protocol output; stdin EOF is the parent-death lease.
     stdio: ["pipe", "ignore", "ignore", "pipe"],
     // Terminal Ctrl-C belongs to the model turn, never to the auth service.
@@ -76,8 +89,7 @@ export async function connectGlobalAuth(
 
   const ready = Promise.withResolvers<{
     environment: BrokerEnvironment;
-    accountPolicies: unknown[];
-    defaultReservePct: number;
+    settingsOverlay: object;
   }>();
   let buffer = "";
   const timer = setTimeout(() => {
@@ -106,10 +118,10 @@ export async function connectGlobalAuth(
         typeof message.OMP_AUTH_BROKER_TOKEN !== "string" ||
         !message.OMP_AUTH_BROKER_URL ||
         !message.OMP_AUTH_BROKER_TOKEN ||
-        !("accountPolicies" in message) ||
-        !Array.isArray(message.accountPolicies) ||
-        !("defaultReservePct" in message) ||
-        typeof message.defaultReservePct !== "number"
+        !("settingsOverlay" in message) ||
+        typeof message.settingsOverlay !== "object" ||
+        message.settingsOverlay === null ||
+        Array.isArray(message.settingsOverlay)
       )
         throw new Error("Invalid response from global OMP auth helper.");
       ready.resolve({
@@ -117,8 +129,7 @@ export async function connectGlobalAuth(
           OMP_AUTH_BROKER_URL: message.OMP_AUTH_BROKER_URL,
           OMP_AUTH_BROKER_TOKEN: message.OMP_AUTH_BROKER_TOKEN,
         },
-        accountPolicies: message.accountPolicies,
-        defaultReservePct: message.defaultReservePct,
+        settingsOverlay: message.settingsOverlay,
       });
     } catch (error) {
       // JSON parse errors can contain the private response; never echo them.
@@ -147,17 +158,9 @@ export async function connectGlobalAuth(
     await mkdir(runtime, { recursive: true, mode: 0o700 });
     overlayDirectory = await mkdtemp(path.join(runtime, "auth-"));
     await chmod(overlayDirectory, 0o700);
-    const overlay = path.join(overlayDirectory, "policy.yml");
-    // JSON is valid YAML. This is an auth-policy-only overlay, never a copied
-    // global config, credential database, broker bearer, or refresh token.
-    await writeFile(
-      overlay,
-      JSON.stringify({
-        auth: { accountPolicies: resolved.accountPolicies },
-        retry: { usageReservePct: resolved.defaultReservePct },
-      }),
-      { mode: 0o600 },
-    );
+    const overlay = path.join(overlayDirectory, "settings.yml");
+    // The helper sends only the allowlisted settings. Broker tokens stay in memory.
+    await writeFile(overlay, JSON.stringify(resolved.settingsOverlay), { mode: 0o600 });
     return { environment: resolved.environment, args: ["--config", overlay], close };
   } catch (error) {
     await close();
