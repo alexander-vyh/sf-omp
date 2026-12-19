@@ -212,11 +212,41 @@ export class OrgIdentityAbortedError extends Error {
 export class OrgIdentityHttpError extends Error {
   readonly status: number;
 
-  constructor(status: number) {
-    super(`userinfo request failed with HTTP ${status}.`);
+  constructor(status: number, detail?: string) {
+    super(`userinfo request failed with HTTP ${status}${detail ? ` (${detail})` : ""}.`);
     this.name = "OrgIdentityHttpError";
     this.status = status;
   }
+}
+
+const MAX_IDENTITY_DETAIL_CHARS = 160;
+
+/** Surface a bounded Salesforce error reason without echoing the access token. */
+async function identityFailureDetail(resp: Response, accessToken: string): Promise<string> {
+  const parts: string[] = [];
+  try {
+    const body: unknown = await resp.json();
+    const first: unknown = Array.isArray(body) ? body[0] : body;
+    if (first && typeof first === "object") {
+      const record = first as Record<string, unknown>;
+      for (const key of ["error", "error_description", "errorCode", "message"]) {
+        const value = record[key];
+        if (typeof value === "string" && value) parts.push(value);
+      }
+    }
+  } catch {
+    // Empty or non-JSON bodies are common; the header may still explain.
+  }
+  const challenge = resp.headers.get("www-authenticate");
+  if (parts.length === 0 && challenge) parts.push(challenge);
+  const detail = [...new Set(parts)]
+    .join(": ")
+    .replaceAll(accessToken, "[redacted]")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return detail.length > MAX_IDENTITY_DETAIL_CHARS
+    ? `${detail.slice(0, MAX_IDENTITY_DETAIL_CHARS - 1)}…`
+    : detail;
 }
 
 async function boundedOrgIdentity<T>(
@@ -273,8 +303,23 @@ async function fetchOrgIdentity(
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: controller.signal,
     });
-    if (!resp.ok) throw new OrgIdentityHttpError(resp.status);
-    return (await resp.json()) as { user_id?: string; organization_id?: string };
+    if (resp.ok) return (await resp.json()) as { user_id?: string; organization_id?: string };
+
+    const detail = await identityFailureDetail(resp, accessToken);
+    controller.signal.throwIfAborted();
+    if (resp.status === 403) {
+      // An org can deny OpenID userinfo while still allowing REST access.
+      const fallback = await identityFromRestRoot(conn, accessToken, fetchImpl, controller.signal);
+      if (fallback.ok === true) return fallback.identity;
+      // REST may report an expired token as 401 even when userinfo reports 403.
+      // Preserve the existing single refresh and retry in that case.
+      if (fallback.status === 401) throw new OrgIdentityHttpError(401, detail);
+      throw new OrgIdentityHttpError(
+        403,
+        detail ? `${detail}; ${fallback.reason}` : fallback.reason,
+      );
+    }
+    throw new OrgIdentityHttpError(resp.status, detail);
   } catch (err) {
     if (opts.signal?.aborted) throw new OrgIdentityAbortedError();
     if (timedOut) throw new OrgIdentityTimeoutError(timeoutMs);
@@ -285,12 +330,50 @@ async function fetchOrgIdentity(
   }
 }
 
+const IDENTITY_URL_IDS =
+  /\/id\/(00D[0-9A-Za-z]{12}(?:[0-9A-Za-z]{3})?)\/(005[0-9A-Za-z]{12}(?:[0-9A-Za-z]{3})?)\/?$/u;
+
+/** Read IDs from the advertised identity URL without sending a request to it. */
+async function identityFromRestRoot(
+  conn: Connection,
+  accessToken: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+): Promise<
+  | { ok: true; identity: { user_id: string; organization_id: string } }
+  | { ok: false; reason: string; status?: number }
+> {
+  const storedOrgId = conn.getAuthInfoFields?.()?.orgId;
+  if (!storedOrgId) return { ok: false, reason: "no stored org id to verify a fallback" };
+  const version = conn.getApiVersion?.();
+  if (!version) return { ok: false, reason: "no API version for the REST fallback" };
+
+  const resp = await fetchImpl(`${conn.instanceUrl}/services/data/v${version}/`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal,
+  });
+  if (!resp.ok) {
+    return { ok: false, reason: `REST fallback returned HTTP ${resp.status}`, status: resp.status };
+  }
+  const root: unknown = await resp.json().catch(() => undefined);
+  const identity =
+    root && typeof root === "object" && "identity" in root ? root.identity : undefined;
+  const match = typeof identity === "string" ? IDENTITY_URL_IDS.exec(identity) : null;
+  if (!match) return { ok: false, reason: "REST fallback returned no identity URL" };
+  const [, organizationId, userId] = match;
+  // Compare the case-sensitive portion shared by 15- and 18-character IDs.
+  if (organizationId.slice(0, 15) !== storedOrgId.slice(0, 15)) {
+    return { ok: false, reason: "REST fallback identity does not match the authenticated org" };
+  }
+  return { ok: true, identity: { user_id: userId, organization_id: organizationId } };
+}
+
 /**
  * Resolve org_id + user_id once per run for SFAP headers.
  *
- * Uses `conn.identity()` which hits `/services/oauth2/userinfo` under the
- * hood. The call is bounded so a slow auth/userinfo request cannot block
- * long-running Agent Script eval workflows forever.
+ * Uses bounded userinfo and REST requests when an access token is available,
+ * or a bounded `conn.identity()` call otherwise.
  */
 export async function resolveOrgIdentity(
   conn: Connection,
