@@ -203,6 +203,7 @@
     "cross-spawn": "Force cross-spawn 7.1.2+ on the 7.x line for the Windows command and argument injection fixes. The Pi compatibility test dependencies pin 7.0.6; remove once all consumers resolve a patched release.",
     "minimatch": "Force minimatch 11.0.9+ to clear GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, GHSA-g3hv-75wg-m249, and earlier advisories. Remove once all consumers resolve a patched release.",
     "semver": "Override the Pi compatibility dependency's exact semver 7.8.5 pin to clear GHSA-rfgr-cjwv-66j6. Remove once Pi pins a patched release. Other consumers already allow patched versions on their respective major lines.",
+    "undici": "Override the Pi compatibility dependency's exact undici 8.12.3 pin so the whole tree resolves one patched release: 8.12.4 and 8.14.1 fix advisories including GHSA-mqg3-3v4r-cm32, GHSA-5p8q-mfqp-v63m, and GHSA-fgj4-8x8v-fqhm. Also reaches production through @salesforce/core -> @jsforce/jsforce-node, whose range (^8.11.0) admits the patched release. Remove once Pi pins 8.14.1+.",
     "basic-ftp": "Force basic-ftp 6.2.1+ to clear GHSA-c475-qrg2-pj4r (quadratic-time CPU denial of service in Unix directory-list parsing). Reaches sf-pi through @salesforce/source-deploy-retrieve -> proxy-agent -> pac-proxy-agent -> get-uri; remove once get-uri requires a patched release.",
     "typescript": "Not an override: typescript stays on 6.x because typescript-eslint and test-only compiler-API callers need the JS API that TypeScript 7 does not ship. Type checking uses the native TypeScript 7 compiler through the @typescript/native alias (npm run check). Move typescript to 7.x once typescript-eslint supports the TypeScript 7.1 API."
   },
@@ -215,7 +216,7 @@
     "basic-ftp": "^6.2.4",
     "@earendil-works/pi-coding-agent": {
       "semver": "^7.8.6",
-      "undici": "^8.12.2"
+      "undici": "^8.14.1"
     }
   },
   "allowScripts": {
