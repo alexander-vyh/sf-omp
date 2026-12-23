@@ -63,6 +63,8 @@ With the direnv shell hook enabled, `direnv allow .` once at the checkout root
 puts `tools/bin` first on PATH. Here and in subdirectories, `omp` invokes native
 OMP with Salesforce extensions and settings, keeping the current working
 directory and arguments. Leaving the checkout restores plain native invocation.
+A linked Git worktree is a separate checkout: run `npm ci` and `direnv allow .`
+there too. Until you allow it, `omp` there starts plain native OMP.
 
 From an existing Salesforce project, keep that project as the working directory:
 

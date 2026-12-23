@@ -146,6 +146,33 @@ if (args.includes("--force")) process.exitCode = 42;
     expect(existsSync(path.join(checkoutFixture, ".runtime"))).toBe(false);
   });
 
+  it("skips another checkout's launcher that direnv leaves on PATH", () => {
+    // A linked worktree's .envrc sources the main checkout's, so both are on PATH.
+    const other = path.join(root, "main");
+    mkdirSync(path.join(other, "tools/bin"), { recursive: true });
+    mkdirSync(path.join(other, "scripts"));
+    copyFileSync(
+      path.join(checkout, "scripts/native-omp.ts"),
+      path.join(other, "scripts/native-omp.ts"),
+    );
+    writeFileSync(path.join(other, "tools/bin/omp"), "#!/bin/sh\necho other-launcher\n", {
+      mode: 0o755,
+    });
+    env.PATH = [
+      path.join(checkoutFixture, "tools/bin"),
+      path.join(other, "tools/bin"),
+      path.dirname(native),
+      nodeDirectory,
+      "/usr/bin",
+      "/bin",
+    ].join(path.delimiter);
+
+    const result = launch(workspace, "omp", "update", "--check");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain("other-launcher");
+    expect(JSON.parse(result.stdout)).toMatchObject({ ompOnPath: native, version: "99.1.0" });
+  });
+
   it("uses the upgraded native binary for both projects without touching local edits", () => {
     const changed = path.join(checkoutFixture, "tracked");
     const untracked = path.join(checkoutFixture, "local");
