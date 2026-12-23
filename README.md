@@ -71,7 +71,7 @@ permissions; installing packages cannot supply those.
 ## Isolation
 
 - The launcher runs the same native OMP binary that `omp update` manages outside the checkout. `npm ci` installs local Bun for the auth helper and the exact OMP release used by compatibility tests.
-- OMP configuration, profiles, agent state, native addon cache, and Bun/npm caches live under ignored `.runtime/`. Global extension discovery is disabled; the root `package.json` `pi.extensions` list selects the extensions.
+- OMP configuration, profiles, agent state, native addon cache, and Bun/npm caches live under ignored `.runtime/`. Linked Git worktrees use their main checkout's `.runtime/`, so they share its settings, sessions, and toolchains but run their own extension code. Global extension discovery is disabled; the root `package.json` `pi.extensions` list selects the extensions.
 - Normal launches keep your real HOME, XDG tool configuration, and Salesforce CLI authentication.
 - Global OMP provider credentials and account policies are shared through OMP's native authenticated broker; the credential database is never copied or symlinked. Global extensions, plugin configuration, and conversation history are not imported.
 - At launch, the launcher reads `advisor`, `modelRoles.advisor`, `retry.fallbackChains.advisor`, and `tier.advisor` from the normal OMP config. These values override the corresponding SF settings without writing anything back. `WATCHDOG` files and other settings stay separate. Restart `sf-omp` to pick up changes.

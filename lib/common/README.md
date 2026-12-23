@@ -74,6 +74,7 @@ This complete top-level inventory is generated from `lib/common/`. Directory cou
 | `plannotator-runtime.ts`       | module    |                     1 |               0 |
 | `redaction.ts`                 | module    |                     1 |               0 |
 | `runtime-floor.ts`             | module    |                     1 |               0 |
+| `runtime-root.ts`              | module    |                     1 |               0 |
 | `safe-command-handler.ts`      | module    |                     1 |               0 |
 | `salesforce-id.ts`             | module    |                     1 |               0 |
 | `secure-credential-prompt.ts`  | module    |                     1 |               0 |
@@ -92,7 +93,7 @@ This complete top-level inventory is generated from `lib/common/`. Directory cou
 | `slack-status/`                | directory |                     1 |               0 |
 | `state-store.ts`               | module    |                     1 |               0 |
 | `test-fixtures.ts`             | module    |                     1 |               0 |
-| `tests/`                       | directory |                     0 |              54 |
+| `tests/`                       | directory |                     0 |              55 |
 | `tldraw-status/`               | directory |                     1 |               0 |
 | `ui-field.ts`                  | module    |                     1 |               0 |
 | `ui-glyphs.ts`                 | module    |                     1 |               0 |

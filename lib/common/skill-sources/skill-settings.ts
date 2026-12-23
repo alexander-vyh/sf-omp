@@ -18,10 +18,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as YAML from "yaml";
+import { sharedRuntimeRoot } from "../runtime-root.ts";
 
 export type SkillSettingsScope = "global" | "project";
 
-const runtimeRoot = fileURLToPath(new URL("../../../.runtime/", import.meta.url));
+const checkout = fileURLToPath(new URL("../../..", import.meta.url));
+const runtimeRoot = sharedRuntimeRoot(checkout);
+/** Hermetic runs in a linked worktree keep their state in that worktree. */
+const ownRuntimeRoot = path.join(checkout, ".runtime");
 
 function isWithin(root: string, target: string): boolean {
   const relative = path.relative(root, target);
@@ -36,7 +40,7 @@ export function skillAgentDir(): string {
   const agentDir = path.resolve(
     process.env.PI_CODING_AGENT_DIR ?? path.join(runtimeRoot, "omp", "agent"),
   );
-  if (!isWithin(runtimeRoot, agentDir)) {
+  if (!isWithin(runtimeRoot, agentDir) && !isWithin(ownRuntimeRoot, agentDir)) {
     throw new Error(
       "Skill settings require PI_CODING_AGENT_DIR inside this repository's .runtime directory.",
     );
@@ -260,8 +264,9 @@ function assertSkillSettingsBoundary(
   cwd?: string,
 ): void {
   if (scope === "project" && !cwd) throw new Error("Project skill settings require cwd.");
-  const boundary = scope === "global" ? runtimeRoot : path.resolve(cwd ?? process.cwd());
   const absolute = path.resolve(settingsPath);
+  const globalRoot = isWithin(ownRuntimeRoot, absolute) ? ownRuntimeRoot : runtimeRoot;
+  const boundary = scope === "global" ? globalRoot : path.resolve(cwd ?? process.cwd());
   if (!isWithin(boundary, absolute))
     throw new Error(`Skill settings path escapes ${scope} scope: ${absolute}`);
   let ancestor = absolute;
@@ -271,7 +276,7 @@ function assertSkillSettingsBoundary(
     ancestor = parent;
   }
   // Compare real paths of existing ancestors, including a config file symlink.
-  let boundaryAncestor = scope === "global" ? path.dirname(runtimeRoot) : boundary;
+  let boundaryAncestor = scope === "global" ? path.dirname(boundary) : boundary;
   while (!existsSync(boundaryAncestor)) boundaryAncestor = path.dirname(boundaryAncestor);
   const realBoundary = path.resolve(
     realpathSync(boundaryAncestor),

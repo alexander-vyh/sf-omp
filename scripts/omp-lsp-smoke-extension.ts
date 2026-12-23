@@ -7,7 +7,7 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { loadLegacyPiModule } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/legacy-pi-compat";
 import type * as LspClient from "../extensions/sf-lsp/lib/lsp-client.ts";
 import type * as ApexDiagnostics from "../extensions/sf-apex/lib/diagnostics.ts";
-import { ROOT } from "./omp-runtime.ts";
+import { ROOT, RUNTIME } from "./omp-runtime.ts";
 
 export default function lspSmoke(pi: ExtensionAPI): void {
   const reportPath = process.env.SF_OMP_LSP_REPORT;
@@ -35,7 +35,7 @@ export default function lspSmoke(pi: ExtensionAPI): void {
       if (
         !match ||
         Number(match[2]) !== process.pid ||
-        !match[3].includes(path.join(ROOT, ".runtime", "omp", "agent", "lsp"))
+        !match[3].includes(path.join(RUNTIME, "omp", "agent", "lsp"))
       )
         continue;
       const pid = Number(match[1]);
@@ -68,7 +68,7 @@ export default function lspSmoke(pi: ExtensionAPI): void {
       const doctor = await lsp.doctorLsp(workspace);
       for (const language of ["apex", "lwc"]) {
         const status = doctor.find((entry) => entry.language === language);
-        if (!status?.available || !status.command?.includes(`${ROOT}/.runtime/`))
+        if (!status?.available || !status.command?.includes(`${RUNTIME}/`))
           throw new Error(`Non-local or unavailable ${language}: ${JSON.stringify(status)}`);
       }
       report.checks.push({

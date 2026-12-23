@@ -5,7 +5,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { localBunExecutable, ROOT } from "./omp-runtime.ts";
+import { localBunExecutable, ROOT, RUNTIME } from "./omp-runtime.ts";
 
 type BrokerEnvironment = {
   OMP_AUTH_BROKER_URL: string;
@@ -23,17 +23,16 @@ export async function connectGlobalAuth(
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<GlobalAuthConnection> {
   const bun = localBunExecutable();
-  const runtime = path.join(ROOT, ".runtime");
-  const cache = path.join(runtime, "cache");
+  const cache = path.join(RUNTIME, "cache");
   const helperEnvironment: NodeJS.ProcessEnv = {
     ...environment,
-    PI_NATIVES_DIR: path.join(runtime, "omp", "natives"),
+    PI_NATIVES_DIR: path.join(RUNTIME, "omp", "natives"),
     BUN_INSTALL_CACHE_DIR: path.join(cache, "bun"),
     npm_config_cache: path.join(cache, "npm"),
   };
   // A relaunch from inside SF OMP inherits its isolated roots. Do not use them
   // as the global config or auth source; preserve other caller-selected roots.
-  const sfConfigRoot = path.join(runtime, "omp");
+  const sfConfigRoot = path.join(RUNTIME, "omp");
   if (helperEnvironment.PI_CODING_AGENT_DIR === path.join(sfConfigRoot, "agent")) {
     delete helperEnvironment.PI_CODING_AGENT_DIR;
     if (
@@ -155,8 +154,8 @@ export async function connectGlobalAuth(
 
   try {
     const resolved = await ready.promise;
-    await mkdir(runtime, { recursive: true, mode: 0o700 });
-    overlayDirectory = await mkdtemp(path.join(runtime, "auth-"));
+    await mkdir(RUNTIME, { recursive: true, mode: 0o700 });
+    overlayDirectory = await mkdtemp(path.join(RUNTIME, "auth-"));
     await chmod(overlayDirectory, 0o700);
     const overlay = path.join(overlayDirectory, "settings.yml");
     // The helper sends only the allowlisted settings. Broker tokens stay in memory.

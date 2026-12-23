@@ -45,6 +45,7 @@ describe("native OMP launcher", () => {
       npmBin,
       path.join(modules, "@oh-my-pi"),
       path.join(checkoutFixture, "scripts"),
+      path.join(checkoutFixture, "lib/common"),
       path.dirname(native),
     ]) {
       mkdirSync(dir, { recursive: true });
@@ -56,6 +57,7 @@ describe("native OMP launcher", () => {
       "scripts/omp-auth.ts",
       "scripts/omp-auth-broker.ts",
       "scripts/omp-runtime.ts",
+      "lib/common/runtime-root.ts",
       "package.json",
     ]) {
       copyFileSync(path.join(checkout, file), path.join(checkoutFixture, file));

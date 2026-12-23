@@ -6,9 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import packageManifest from "../package.json" with { type: "json" };
+import { sharedRuntimeRoot } from "../lib/common/runtime-root.ts";
 import { findNativeOmp } from "./native-omp.ts";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** Settings, sessions, and toolchains; linked worktrees share their main checkout's. */
+export const RUNTIME = sharedRuntimeRoot(ROOT);
 export const OMP_VERSION = packageManifest.devDependencies["@oh-my-pi/pi-coding-agent"];
 
 /** Keep the Bun-only auth helper and npm proofs independent of PATH. */
@@ -55,7 +58,7 @@ export function proofOmpCommand(environment: NodeJS.ProcessEnv): string[] {
 
 /** Pinned agent-browser release installed by scripts/provision-agent-browser.ts. */
 export const AGENT_BROWSER_VERSION = "0.43.0";
-export const AGENT_BROWSER_TOOLCHAIN = path.join(ROOT, ".runtime", "toolchains", "agent-browser");
+export const AGENT_BROWSER_TOOLCHAIN = path.join(RUNTIME, "toolchains", "agent-browser");
 /** HOME used only for the provisioning download, so Chrome for Testing lands in .runtime. */
 export const AGENT_BROWSER_HOME = path.join(AGENT_BROWSER_TOOLCHAIN, "home");
 
@@ -88,22 +91,19 @@ export function agentBrowserToolchain(): { binDir?: string; chrome?: string } {
  */
 export function tldrawOfficeToolchain(): { version: string; app: string; executable?: string } {
   const version = "1.24.1";
-  const app = path.join(
-    ROOT,
-    ".runtime",
-    "toolchains",
-    "tldraw-office",
-    version,
-    "tldraw office.app",
-  );
+  const app = path.join(RUNTIME, "toolchains", "tldraw-office", version, "tldraw office.app");
   const executable = path.join(app, "Contents", "MacOS", "tldraw office");
   return { version, app, ...(existsSync(executable) ? { executable } : {}) };
 }
 
 /** OMP stays local; ordinary launches retain existing Salesforce authentication. */
 export function runtimeEnvironment(stateRoot?: string): NodeJS.ProcessEnv {
-  const state = path.resolve(stateRoot ?? path.join(ROOT, ".runtime"));
-  const relative = path.relative(path.join(ROOT, ".runtime"), state);
+  const state = path.resolve(stateRoot ?? RUNTIME);
+  // Hermetic runs stay in this checkout; only ordinary launches share state.
+  const relative = path.relative(
+    stateRoot === undefined ? RUNTIME : path.join(ROOT, ".runtime"),
+    state,
+  );
   if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     throw new Error("OMP state must remain inside this repository's .runtime directory.");
   }
@@ -150,7 +150,7 @@ export function runtimeEnvironment(stateRoot?: string): NodeJS.ProcessEnv {
     mkdirSync(env.AGENT_BROWSER_SOCKET_DIR, { recursive: true, mode: 0o700 });
   } else {
     env.OMP_AUTH_BROKER_SNAPSHOT_CACHE = path.join(cache, "auth-broker-snapshot.enc");
-    const toolchain = path.join(ROOT, ".runtime", "toolchains", "java");
+    const toolchain = path.join(RUNTIME, "toolchains", "java");
     const javaHome =
       process.platform === "darwin" ? path.join(toolchain, "Contents", "Home") : toolchain;
     if (existsSync(path.join(javaHome, "bin", "java"))) {

@@ -18,14 +18,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { ROOT } from "./omp-runtime.ts";
+import { ROOT, RUNTIME } from "./omp-runtime.ts";
 
 if (process.platform !== "darwin" || process.arch !== "arm64") {
   throw new Error("These pinned Java assets are for macOS arm64 only.");
 }
-const downloads = path.join(ROOT, ".runtime", "downloads");
-const toolchains = path.join(ROOT, ".runtime", "toolchains");
-const lsp = path.join(ROOT, ".runtime", "omp", "agent", "lsp");
+const downloads = path.join(RUNTIME, "downloads");
+const toolchains = path.join(RUNTIME, "toolchains");
+const lsp = path.join(RUNTIME, "omp", "agent", "lsp");
 for (const directory of [downloads, toolchains, lsp]) mkdirSync(directory, { recursive: true });
 const javaArchive = "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz";
 const javaSha = "bf036b35b071bfb2f54f2c0af8ee8d88afa95ee6eb3dce02c0f94cfc2524d04a";
@@ -143,7 +143,7 @@ switch (process.argv[2]) {
       ],
       {
         ...process.env,
-        npm_config_cache: path.join(ROOT, ".runtime", "cache", "npm"),
+        npm_config_cache: path.join(RUNTIME, "cache", "npm"),
         npm_config_global: "false",
       },
     );

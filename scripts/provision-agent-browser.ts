@@ -13,7 +13,7 @@ import {
   AGENT_BROWSER_TOOLCHAIN,
   AGENT_BROWSER_VERSION,
   agentBrowserToolchain,
-  ROOT,
+  RUNTIME,
 } from "./omp-runtime.ts";
 
 const CLI = "agent-browser";
@@ -45,7 +45,7 @@ if (!existsSync(projectManifest)) {
 // install keeps agent-browser's postinstall from rewriting any global bin entry.
 const npmEnv = {
   ...process.env,
-  npm_config_cache: path.join(ROOT, ".runtime", "cache", "npm"),
+  npm_config_cache: path.join(RUNTIME, "cache", "npm"),
   npm_config_global: "false",
 };
 
