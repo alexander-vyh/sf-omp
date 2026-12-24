@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - `/sf-pi doctor` skill checks now read OMP's `skills.customDirectories` config (the same file `/sf-pi doctor fix skills` edits) and OMP's native skill roots (`<agentDir>/skills`, `<project>/.omp/skills`) instead of the Pi `settings.json` `skills[]` array and `.pi/skills`. SF Docs, SF Fin, SF Slack and SF LLM Gateway report saved credentials as "OMP saved credential", and their setup hints refer to OMP instead of Pi.
 - Fixed Enterprise Grid channel listing to use approved workspace IDs and workspace-aware pagination; denied named directory lookups now return clearly partial search discovery without inventing channel privacy metadata or changing Slack settings.
 - Synced with upstream SF Pi v0.366.1 (from v0.354.0): SF Fin's Fin for Salesforce setup, connector lifecycle, token transfer, error-log diagnosis, conversation tests and flat Result Cards (rendered as OMP UI nodes); SF Skills managed-library update fixes, with the managed clone no longer counted as a conflict with its own effective tree; SF Docs Help-article URL recovery; SF Slack canvas bodies from `slack_canvas read`; Agent Script voice `additional_configs` and live `list_assertion` operators; the SF LLM Gateway CA-bundle check timeout; and dependency refreshes. Upstream's Pi 1.6.0 audit code (Pi version policy, Pi 1.6.0 dev dependencies, read-only render-array copies) and release automation do not apply to OMP and were not merged; ADR 0156 is kept as upstream history alongside the earlier Pi runtime ADRs. Doctor keeps OMP's rule that a skill entry must be a directory or a live `SKILL.md`.
+- Synced with upstream SF Pi v0.367.4 (from v0.366.1): dependency refreshes including Agent Fabric dialect 1.7.0 and a patched `websocket-driver`, isolated SF Fin smoke tests, and removal of the leftover privacy glyph. The fork already carried its own `userinfo`-denied identity fallback, which stays. Not merged: Pi 1.7/1.8 version policy and dev dependencies, the Pi-only `blockedKind` dialog option, and release and metrics automation; ADR 0158 is kept as upstream history.
 
 ### Full SF Pi parity in OMP
 
@@ -43,6 +44,47 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Agent Script release dependency fingerprints now accept a prompt template's single version returned as a Metadata API object, as well as version arrays.
 - Fixed SF Slack rejecting Enterprise Grid permalinks (`<org>.enterprise.slack.com`) as `message_url` for thread reads.
 - SF Slack `thread` and `history` results now name the conversation they came from (`Conversation: #channel`, `DM with <person>`, or `Group DM with <members>` excluding you), and the TUI header shows the same label; `slack_channel info` labels DMs and group DMs instead of `#unknown`. Direct permalink reads make the label lookup only after the read succeeds. DM IDs verified by `conversations.info` now resolve as channel references, so headless `history`/`slack_channel` calls accept them instead of failing for lack of a channel name.
+
+## [0.367.4](https://github.com/salesforce/sf-pi/compare/v0.367.3...v0.367.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **sf-conn:** resolve identity when an org denies userinfo ([#1000](https://github.com/salesforce/sf-pi/issues/1000)) ([abddb1b](https://github.com/salesforce/sf-pi/commit/abddb1ba47cb1548292b0674a6a10106b05772dd))
+
+## [0.367.3](https://github.com/salesforce/sf-pi/compare/v0.367.2...v0.367.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** commit the first metrics archive snapshot ([#997](https://github.com/salesforce/sf-pi/issues/997)) ([f77c069](https://github.com/salesforce/sf-pi/commit/f77c069dffc3530707db1f98006be8c5b33fc313))
+* **deps:** bump the actions-minor-and-patch group across 1 directory with 3 updates ([#981](https://github.com/salesforce/sf-pi/issues/981)) ([bb84998](https://github.com/salesforce/sf-pi/commit/bb84998156703abd306f6e746ed1179e7561f675))
+* **deps:** bump the prod-minor-and-patch group across 1 directory with 6 updates ([#988](https://github.com/salesforce/sf-pi/issues/988)) ([6bc8011](https://github.com/salesforce/sf-pi/commit/6bc8011b826e61a8a271ffb59b662eb7de1907f1))
+
+## [0.367.2](https://github.com/salesforce/sf-pi/compare/v0.367.1...v0.367.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps-dev:** bump the dev-minor-and-patch group across 1 directory with 10 updates ([#994](https://github.com/salesforce/sf-pi/issues/994)) ([5887cfe](https://github.com/salesforce/sf-pi/commit/5887cfe22dda5553235d3ec4bf19733310b38889))
+
+## [0.367.1](https://github.com/salesforce/sf-pi/compare/v0.367.0...v0.367.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** isolate the sf-fin smoke test and unblock the metrics archive ([#995](https://github.com/salesforce/sf-pi/issues/995)) ([6917265](https://github.com/salesforce/sf-pi/commit/6917265de325de06bfdb34b025b403791e0bf038))
+
+## [0.367.0](https://github.com/salesforce/sf-pi/compare/v0.366.1...v0.367.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** SF Pi now requires Pi >=1.7.0 <2.0.0. On older Pi runtimes every SF Pi extension is skipped with repair guidance from `/sf-pi doctor runtime`. `/sf-pi telemetry` is removed.
+
+### Features
+
+* **runtime:** require Pi 1.7.0 and audit Pi 1.8.0 ([#992](https://github.com/salesforce/sf-pi/issues/992)) ([1403572](https://github.com/salesforce/sf-pi/commit/14035729aa2d34259b05faf5695cd2d66de97422))
 
 ## [0.366.1](https://github.com/salesforce/sf-pi/compare/v0.366.0...v0.366.1) (2026-11-23)
 
