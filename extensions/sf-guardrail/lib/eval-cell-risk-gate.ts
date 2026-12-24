@@ -4,7 +4,8 @@
  *
  * Runs every command a cell can start through the same gates as `bash` and
  * returns one decision for the whole cell, since the cell runs or does not run
- * as a unit. An approval covers that exact cell source.
+ * as a unit. An approval covers one run: kernel variables and the default org
+ * can change what identical source does next time.
  */
 import { evalCellCommands } from "./eval-cell.ts";
 import { fingerprintText } from "./fingerprint.ts";
@@ -61,10 +62,11 @@ export async function evaluateEvalCellRisk(
       : decision.reason,
     approvalScope: {
       fingerprint,
-      label: "this exact eval cell",
+      label: "this run of this eval cell",
       detail: others.length ? `Also runs: ${others.join(" | ")}` : undefined,
       riskTier: "eval_cell_exact",
       operationFamily: "eval cell",
+      allowSession: false,
     },
   };
 }

@@ -6,7 +6,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgInfo } from "../../../lib/common/sf-environment/types.ts";
 
-const ORG_TYPES: Record<string, OrgInfo["orgType"]> = { Prod: "production", Dev: "sandbox" };
+const ORG_TYPES: Record<string, OrgInfo["orgType"]> = {
+  Prod: "production",
+  OtherProd: "production",
+  Dev: "sandbox",
+};
 let defaultOrg: string | undefined;
 
 vi.mock("../../../lib/common/sf-environment/shared-runtime.ts", () => ({
@@ -25,6 +29,7 @@ vi.mock("../../../lib/common/sf-environment/detect.ts", () => ({
 
 import { readBundledConfig } from "../lib/config.ts";
 import { evaluateSafety } from "../lib/safety-kernel.ts";
+import sfGuardrail from "../index.ts";
 
 function evaluate(language: "py" | "js", code: string) {
   return evaluateSafety({
@@ -124,6 +129,41 @@ describe("production writes started by an eval cell", () => {
       "rm-rf",
     );
     expect((await evaluate("py", "!git push --force"))?.ruleId).toBe("git-force-push");
+  });
+
+  it.each([
+    ["the default org changed", `sh("sf data update record -s Account -i 001 -v Name=x")`],
+    ["a kernel variable may have changed", `sh(f"sf data update record -s Account -o {org}")`],
+    ["the operation is hidden", `subprocess.run(["sf", *args])`],
+  ])("asks again for identical code because %s", async (_label, code) => {
+    type Handler = (event: unknown, ctx: unknown) => Promise<{ block?: boolean } | undefined>;
+    const handlers = new Map<string, Handler>();
+    sfGuardrail({
+      events: { on: vi.fn(), emit: vi.fn() },
+      on: (event: string, handler: Handler) => handlers.set(event, handler),
+      registerCommand: vi.fn(),
+      appendEntry: vi.fn(),
+    } as never);
+    // Take the broadest approval offered.
+    const select = vi.fn(
+      async (_title: string, choices: string[]) =>
+        choices.find((choice) => /session/i.test(choice)) ?? choices[0],
+    );
+    const ctx = {
+      cwd: "/project",
+      hasUI: true,
+      isProjectTrusted: () => true,
+      sessionManager: { getSessionId: () => "eval-approval" },
+      ui: { select, notify: vi.fn(), setStatus: vi.fn() },
+    };
+    const call = { toolName: "eval", input: { language: "py", code } };
+
+    defaultOrg = "Prod";
+    expect(await handlers.get("tool_call")?.(call, ctx)).toBeUndefined();
+    defaultOrg = "OtherProd";
+    expect(await handlers.get("tool_call")?.(call, ctx)).toBeUndefined();
+
+    expect(select).toHaveBeenCalledTimes(2);
   });
 
   it("scopes approval to the whole cell and names every gated command", async () => {

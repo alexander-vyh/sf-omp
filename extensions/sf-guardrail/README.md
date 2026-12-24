@@ -20,7 +20,7 @@ fail-closed behavior, session approval memory, and audit path:
   see what a script file or a command assembled from variables will run.
 - **Eval gate** reads each OMP `eval` cell and applies the command and org-aware
   rules to the commands it starts with `sh()`, `!cmd`, `subprocess`, `Bun.$` and
-  similar. One approval covers that exact cell. A Salesforce command built at run
+  similar. Each approval covers one run of the cell. A Salesforce command built at run
   time needs approval on production. It cannot see helpers defined in an earlier
   approved cell, script files, or direct HTTP calls.
 - **Native-tool gate** classifies known durable mutations from Agent Script,
