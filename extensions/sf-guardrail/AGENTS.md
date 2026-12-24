@@ -26,6 +26,8 @@ One-file-per-concern split:
 | Bundled + override config loader     | `lib/config.ts`                                     |
 | Shell tokenizer + AST matcher        | `lib/bash-ast.ts`                                   |
 | Wrapper + legacy `sf` id resolution  | `lib/command-wrappers.ts`                           |
+| OMP eval cell command extraction     | `lib/eval-cell.ts`                                  |
+| OMP eval cell risk gate              | `lib/eval-cell-risk-gate.ts`                        |
 | File-policy risk gate                | `lib/file-policy-gate.ts`                           |
 | File-path policy matcher             | `lib/policies.ts`                                   |
 | Command risk gate                    | `lib/command-risk-gate.ts`                          |

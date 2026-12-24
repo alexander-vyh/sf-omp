@@ -117,7 +117,8 @@ export interface GuardrailConfig {
 
 // ─── Safety subject model ───────────────────────────────────────────────────────
 
-export type SafetySubject = FileSafetySubject | ShellCommandSafetySubject | NativeToolSafetySubject;
+export type SafetySubject =
+  FileSafetySubject | ShellCommandSafetySubject | EvalCellSafetySubject | NativeToolSafetySubject;
 
 export interface FileSafetySubject {
   kind: "file";
@@ -127,8 +128,16 @@ export interface FileSafetySubject {
 
 export interface ShellCommandSafetySubject {
   kind: "shellCommand";
-  toolName: "bash";
+  toolName: "bash" | "eval";
   command: string;
+}
+
+/** Source of one OMP `eval` cell. */
+export interface EvalCellSafetySubject {
+  kind: "evalCell";
+  toolName: "eval";
+  language: string;
+  code: string;
 }
 
 export interface NativeToolSafetySubject {
