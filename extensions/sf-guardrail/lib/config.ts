@@ -288,6 +288,15 @@ function sanitizeOrgAwareRule(input: unknown): OrgAwareRule | undefined {
           ast.flagIn && typeof ast.flagIn === "object"
             ? (ast.flagIn as Record<string, string[]>)
             : undefined,
+        ...(Array.isArray(ast.anyFlag)
+          ? {
+              anyFlag: (ast.anyFlag as { names: string[]; values?: string[] }[]).filter(
+                (flag) =>
+                  Array.isArray(flag?.names) &&
+                  (flag.values === undefined || Array.isArray(flag.values)),
+              ),
+            }
+          : {}),
       },
     };
   }

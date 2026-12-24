@@ -64,11 +64,14 @@ export interface CommandGateConfig {
  *   - `flagIn` requires the named flag to be present with one of the listed
  *     values. `--method DELETE` matches, `--method=DELETE` matches,
  *     `--method GET` does not. Omit to ignore flag matching.
+ *   - `anyFlag` requires at least one entry to match: any of `names` present
+ *     with one of `values`, or with any value when `values` is omitted.
  */
 export interface ShellAstMatch {
   cmd: string;
   subCmd?: (string | string[])[];
   flagIn?: Record<string, string[]>;
+  anyFlag?: { names: string[]; values?: string[] }[];
 }
 
 export type OrgAwareMatch =

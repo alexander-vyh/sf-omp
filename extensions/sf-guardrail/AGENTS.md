@@ -25,6 +25,7 @@ One-file-per-concern split:
 | Rule behavior resolution             | `lib/rule-behavior.ts`                              |
 | Bundled + override config loader     | `lib/config.ts`                                     |
 | Shell tokenizer + AST matcher        | `lib/bash-ast.ts`                                   |
+| Wrapper + legacy `sf` id resolution  | `lib/command-wrappers.ts`                           |
 | File-policy risk gate                | `lib/file-policy-gate.ts`                           |
 | File-path policy matcher             | `lib/policies.ts`                                   |
 | Command risk gate                    | `lib/command-risk-gate.ts`                          |

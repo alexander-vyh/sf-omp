@@ -14,7 +14,14 @@
  * short-circuits to block (no prompt); everything else requires user
  * confirmation.
  */
-import { type TokenizedCommand, tokenizeSimpleCommands } from "./bash-ast.ts";
+import { basename, type TokenizedCommand, tokenizeSimpleCommands } from "./bash-ast.ts";
+import {
+  COMMAND_WRAPPERS,
+  commandIndexAfterOptions,
+  effectiveCommands,
+  isEnvironmentAssignment,
+  SHELL_HEADS,
+} from "./command-wrappers.ts";
 import { resolveRuleBehavior } from "./rule-behavior.ts";
 import type { CommandGateConfig, CommandPattern } from "./types.ts";
 
@@ -30,7 +37,10 @@ export function evaluateCommand(
   if (!command || command.trim().length === 0) return undefined;
 
   const simpleCommands = tokenizeSimpleCommands(command);
-  const commands = expandCommands(simpleCommands.map((item) => item.tokens));
+  const commands = [
+    ...expandCommands(simpleCommands.map((item) => item.tokens)),
+    ...effectiveCommands(command).map((item) => item.tokens),
+  ];
   const headAndArgs = commands.flatMap((tokens) => [tokens.head, ...tokens.args]);
 
   // Allowed patterns: any match → no gate.
@@ -155,47 +165,9 @@ function patternMatches(
   return false;
 }
 
-const SHELL_HEADS = new Set(["bash", "sh", "zsh"]);
 const WRAPPER_HEADS = new Set(["sudo", "env", "timeout", "nohup", "nice", "time", "watch"]);
 const NPX_SCRIPT_OPTIONS = new Set(["--call", "-c"]);
 const NPX_OPTIONS_WITH_VALUE = new Set(["--package", "-p", "--node-options"]);
-
-type WrapperSpec = {
-  optionsWithValue?: readonly string[];
-  positionalsToSkip?: number;
-  skipAssignments?: boolean;
-};
-
-const PI_COMMAND_WRAPPERS: Record<string, WrapperSpec> = {
-  env: { optionsWithValue: ["-u", "--unset", "-C", "--chdir"], skipAssignments: true },
-  timeout: { optionsWithValue: ["-k", "--kill-after", "-s", "--signal"], positionalsToSkip: 1 },
-  sudo: {
-    optionsWithValue: [
-      "-u",
-      "--user",
-      "-g",
-      "--group",
-      "-h",
-      "--host",
-      "-p",
-      "--prompt",
-      "-C",
-      "--close-from",
-      "-T",
-      "--command-timeout",
-      "-R",
-      "--chroot",
-      "-D",
-      "--chdir",
-    ],
-    skipAssignments: true,
-  },
-  nice: { optionsWithValue: ["-n", "--adjustment"] },
-  time: { optionsWithValue: ["-o", "--output", "-f", "--format"] },
-  watch: { optionsWithValue: ["-n", "--interval"] },
-  nohup: {},
-  command: {},
-};
 
 function expandCommands(commands: TokenizedCommand[], depth = 0): TokenizedCommand[] {
   if (depth > 3) return commands;
@@ -295,44 +267,11 @@ function unwrapPiCommand(command: TokenizedCommand, head: string): TokenizedComm
 
   const wrapper = isEnvironmentAssignment(command.head)
     ? { skipAssignments: true }
-    : PI_COMMAND_WRAPPERS[head];
+    : COMMAND_WRAPPERS[head];
   if (!wrapper) return undefined;
 
-  const commandIndex = commandIndexAfterOptions(
-    command.args,
-    wrapper.optionsWithValue ?? [],
-    wrapper.positionalsToSkip ?? 0,
-    wrapper.skipAssignments ?? false,
-  );
+  const commandIndex = commandIndexAfterOptions(command.args, wrapper);
   return commandIndex === undefined ? undefined : commandAt(command.args, commandIndex);
-}
-
-function commandIndexAfterOptions(
-  args: string[],
-  optionsWithValue: readonly string[],
-  positionalsToSkip = 0,
-  skipAssignments = false,
-): number | undefined {
-  let parsingOptions = true;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index] ?? "";
-    if (parsingOptions && arg === "--") {
-      parsingOptions = false;
-      continue;
-    }
-    if (skipAssignments && isEnvironmentAssignment(arg)) continue;
-    if (parsingOptions && optionsWithValue.includes(arg)) {
-      index += 1;
-      continue;
-    }
-    if (parsingOptions && arg.startsWith("-")) continue;
-    if (positionalsToSkip > 0) {
-      positionalsToSkip -= 1;
-      continue;
-    }
-    return index;
-  }
-  return undefined;
 }
 
 function commandAt(args: string[], index: number): TokenizedCommand | undefined {
@@ -374,15 +313,6 @@ function isPiPackage(value: string): boolean {
   return value === packageName || value.startsWith(`${packageName}@`);
 }
 
-function isEnvironmentAssignment(value: string): boolean {
-  return /^[A-Za-z_][A-Za-z0-9_]*=/.test(value);
-}
-
 function normalizedExecutable(value: string): string {
   return basename(value).replace(/^[({]+|[)}]+$/g, "");
-}
-
-function basename(value: string): string {
-  const idx = value.lastIndexOf("/");
-  return idx >= 0 ? value.slice(idx + 1) : value;
 }

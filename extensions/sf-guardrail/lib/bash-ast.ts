@@ -12,14 +12,13 @@
  *   60 lines of tokenizer. Zero runtime deps is strictly nicer for a safety
  *   extension that runs on every tool_call.
  *
- * What we do NOT attempt to model:
- *   - pipelines / `&&` / `;`    — we tokenize the first simple command only.
- *     Since our rules target well-known sf/git/rm invocations, the common
- *     false-negative (`cd foo && sf project deploy`) only lets a rule skip;
- *     it does not make us match the wrong rule. Command risk-gate tests cover
- *     the common chained command shapes we support.
- *   - shell expansions (backticks, $(...), variable substitution)
- *   - heredocs
+ * `splitSimpleCommands()` separates `;`, `&`, `&&`, `|`, `||`, newlines and
+ * subshell parentheses, and also returns the commands inside `$(…)`, backticks
+ * and heredoc bodies. Heredoc lines count as commands even when the reader is
+ * not a shell: a false positive only asks for confirmation.
+ *
+ * What we do NOT attempt to model: variable expansion, functions, aliases, and
+ * script files.
  *
  * Matching semantics are documented on ShellAstMatch in types.ts.
  */
@@ -40,9 +39,8 @@ export interface SimpleCommand {
 }
 
 /**
- * Tokenize a POSIX-style simple command into space-separated words, respecting
- * single quotes, double quotes, and backslash escapes. Everything before the
- * first `&&`, `||`, `;`, or `|` is kept; the rest is ignored.
+ * Tokenize the first simple command of a shell line into words, respecting
+ * single quotes, double quotes, and backslash escapes.
  *
  * Returns `undefined` when the input has no head word (empty or whitespace).
  */
@@ -52,17 +50,18 @@ export function tokenize(command: string): TokenizedCommand | undefined {
 }
 
 /**
- * Split a shell line into simple commands while respecting quotes/escapes.
- * This intentionally stays conservative: it does not model subshells or
- * expansions, but it lets org-aware gates inspect common agent command shapes
- * such as `cd force-app && sf project deploy start -o Prod` instead of only
- * seeing the leading `cd`.
+ * Split shell text into simple commands while respecting quotes/escapes, so
+ * gates inspect `cd force-app && sf project deploy start -o Prod` and multi-line
+ * scripts instead of only the leading `cd`.
+ *
+ * Commands found inside substitutions and heredocs come after the top-level
+ * ones, which keeps pipeline neighbors adjacent and the first command first.
  */
 export function splitSimpleCommands(command: string): string[] {
-  const source = command.trim();
-  if (source.length === 0) return [];
-
+  const source = command.replace(/\\\r?\n/g, " ").trim();
   const out: string[] = [];
+  const nested: string[] = [];
+  const heredocs: { delimiter: string; stripTabs: boolean }[] = [];
   let current = "";
   let quote: '"' | "'" | null = null;
   let i = 0;
@@ -76,13 +75,22 @@ export function splitSimpleCommands(command: string): string[] {
   while (i < source.length) {
     const ch = source[i];
 
+    if (ch === "\\" && quote !== "'" && i + 1 < source.length) {
+      current += ch + source[i + 1];
+      i += 2;
+      continue;
+    }
+
+    const substitution = quote === "'" ? undefined : substitutionAt(source, i);
+    if (substitution) {
+      nested.push(...splitSimpleCommands(substitution.body));
+      current += source.slice(i, substitution.end);
+      i = substitution.end;
+      continue;
+    }
+
     if (quote) {
       current += ch;
-      if (ch === "\\" && quote === '"' && i + 1 < source.length) {
-        current += source[i + 1];
-        i += 2;
-        continue;
-      }
       if (ch === quote) quote = null;
       i += 1;
       continue;
@@ -95,21 +103,39 @@ export function splitSimpleCommands(command: string): string[] {
       continue;
     }
 
-    if (ch === "\\" && i + 1 < source.length) {
-      current += ch + source[i + 1];
-      i += 2;
+    if (ch === "#" && (i === 0 || /[\s;&|()]/.test(source[i - 1]))) {
+      while (i < source.length && source[i] !== "\n") i += 1;
       continue;
     }
 
-    if (ch === ";" || ch === "|") {
-      push();
-      if (ch === "|" && source[i + 1] === ch) i += 2;
-      else i += 1;
+    const heredoc = /^<<(-?)[ \t]*(["']?)([\w.-]+)\2/.exec(source.slice(i, i + 200));
+    if (heredoc && source[i - 1] !== "<") {
+      heredocs.push({ delimiter: heredoc[3], stripTabs: heredoc[1] === "-" });
+      current += heredoc[0];
+      i += heredoc[0].length;
       continue;
     }
-    if (ch === "&" && source[i + 1] === "&") {
+
+    if (ch === "\n") {
       push();
-      i += 2;
+      i += 1;
+      for (const { delimiter, stripTabs } of heredocs.splice(0)) {
+        while (i < source.length) {
+          const end = source.indexOf("\n", i);
+          const line = source.slice(i, end < 0 ? source.length : end);
+          i = end < 0 ? source.length : end + 1;
+          if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+          // One line at a time: prose quotes must not swallow the next command.
+          nested.push(...splitSimpleCommands(line));
+        }
+      }
+      continue;
+    }
+
+    const isRedirect = ch === "&" && (source[i - 1] === ">" || source[i + 1] === ">");
+    if (ch === ";" || ch === "|" || ch === "(" || ch === ")" || (ch === "&" && !isRedirect)) {
+      push();
+      i += (ch === "|" || ch === "&") && source[i + 1] === ch ? 2 : 1;
       continue;
     }
 
@@ -117,7 +143,30 @@ export function splitSimpleCommands(command: string): string[] {
     i += 1;
   }
   push();
-  return out;
+  return [...out, ...nested];
+}
+
+/** The `$(…)` or backtick substitution starting at `start`, if any. */
+function substitutionAt(source: string, start: number): { body: string; end: number } | undefined {
+  if (source[start] === "`") {
+    let end = start + 1;
+    while (end < source.length && source[end] !== "`") end += source[end] === "\\" ? 2 : 1;
+    return { body: source.slice(start + 1, end), end: Math.min(end + 1, source.length) };
+  }
+  if (source[start] !== "$" || source[start + 1] !== "(") return undefined;
+
+  let depth = 1;
+  let quote: string | null = null;
+  let i = start + 2;
+  for (; i < source.length && depth > 0; i += 1) {
+    const ch = source[i];
+    if (ch === "\\" && quote !== "'") i += 1;
+    else if (quote) quote = ch === quote ? null : quote;
+    else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+  }
+  return { body: source.slice(start + 2, depth === 0 ? i - 1 : i), end: i };
 }
 
 export function tokenizeSimpleCommands(command: string): SimpleCommand[] {
@@ -147,6 +196,13 @@ function tokenizeSimple(source: string): TokenizedCommand | undefined {
 
   while (i < source.length) {
     const ch = source[i];
+
+    const substitution = quote === "'" ? undefined : substitutionAt(source, i);
+    if (substitution) {
+      current += source.slice(i, substitution.end);
+      i = substitution.end;
+      continue;
+    }
 
     if (quote) {
       if (ch === "\\" && quote === '"' && i + 1 < source.length) {
@@ -193,7 +249,7 @@ function tokenizeSimple(source: string): TokenizedCommand | undefined {
   return { head: basename(headRaw), args: tokens };
 }
 
-function basename(p: string): string {
+export function basename(p: string): string {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(p)) return p;
   const idx = p.lastIndexOf("/");
   return idx >= 0 ? p.slice(idx + 1) : p;
@@ -224,13 +280,23 @@ export function matches(tokens: TokenizedCommand, spec: ShellAstMatch): boolean 
     }
   }
 
+  const flags = extractFlags(tokens.args);
   if (spec.flagIn) {
-    const flags = extractFlags(tokens.args);
     for (const [flagName, allowed] of Object.entries(spec.flagIn)) {
       const value = flags.get(flagName);
       if (value === undefined) return false;
       if (!allowed.includes(value)) return false;
     }
+  }
+  if (spec.anyFlag) {
+    return spec.anyFlag.some(({ names, values }) =>
+      names.some((name) => {
+        const value = flags.get(name);
+        if (value === undefined) return false;
+        // A shell variable hides the value, so it counts as a match.
+        return !values || values.includes(value) || value.includes("$");
+      }),
+    );
   }
 
   return true;
@@ -242,7 +308,7 @@ export function matches(tokens: TokenizedCommand, spec: ShellAstMatch): boolean 
  * We deliberately do NOT try to distinguish "boolean flag" from "value-taking
  * flag" because that would require a per-command schema. Instead we rely on
  * the fact that every sf/git invocation we care about places its subcommand
- * chain (`project deploy start`, `apex run`, `org api`) before any flag. So
+ * chain (`project deploy start`, `apex run`, `api request rest`) before any flag. So
  * "drop tokens starting with `-`" leaves the subcommand chain plus the tail
  * of positional values (file paths, URLs, aliases); the matcher only checks
  * the first N positions of `subCmd`, so trailing values are harmless.
@@ -261,8 +327,8 @@ function extractPositionals(args: string[]): string[] {
 
 /**
  * Return a map of flag name → string value for every `--flag value`,
- * `--flag=value`, `-o value` pair found. Boolean flags map to the literal
- * string `""`.
+ * `--flag=value`, `-o value`, `-ovalue` pair found. Boolean flags map to the
+ * literal string `""`.
  *
  * The map key is the full flag token as it appeared on the command
  * line (`--method` / `-o`). Callers decide whether to match short vs long.
@@ -288,6 +354,11 @@ function extractFlags(args: string[]): Map<string, string> {
       i += 1;
       continue;
     }
+    if (/^-[A-Za-z]./.test(arg)) {
+      out.set(arg.slice(0, 2), arg.slice(2).replace(/^=/, ""));
+      i += 1;
+      continue;
+    }
     if (arg.startsWith("-") && arg.length > 1) {
       const next = args[i + 1];
       if (next !== undefined && !next.startsWith("-")) {
@@ -309,10 +380,16 @@ function extractFlags(args: string[]): Map<string, string> {
 /**
  * Parse the target-org alias from a tokenized sf command. Recognizes both
  * `-o <alias>` and `--target-org <alias>` (and the `--target-org=<alias>`
- * shorthand). Returns `undefined` when the flag is absent so callers can
+ * shorthand), plus the legacy `-u` / `--targetusername`. Returns `undefined` when the flag is absent so callers can
  * fall back to the default-org alias from the env cache.
  */
 export function extractTargetOrg(tokens: TokenizedCommand): string | undefined {
   const flags = extractFlags(tokens.args);
-  return flags.get("-o") || flags.get("--target-org") || undefined;
+  return (
+    flags.get("-o") ||
+    flags.get("--target-org") ||
+    flags.get("--targetusername") ||
+    flags.get("-u") ||
+    undefined
+  );
 }
