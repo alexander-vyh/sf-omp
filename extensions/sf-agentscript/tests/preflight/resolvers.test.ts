@@ -8,7 +8,7 @@
  * field.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Connection } from "@salesforce/core";
 
 import { agentforceResolver } from "../../lib/preflight/resolvers/agentforce.ts";
@@ -298,18 +298,30 @@ describe("externalServiceResolver", () => {
 });
 
 describe("promptTemplateResolver", () => {
-  const ACTIVE = { fullName: "Example_Reply", activeVersionIdentifier: "v1" };
-  const DRAFT = { fullName: "Example_Draft" };
+  const conn = {
+    accessToken: "TOKEN",
+    instanceUrl: "https://example.my.salesforce.com",
+    getApiVersion: () => "68.0",
+  } as unknown as Connection;
 
-  // Like the org, answers an unknown name with an empty object.
-  function templateConn(rows: Array<{ fullName: string }>) {
-    const read = vi.fn(async (_type: string, names: string[]) =>
-      names.map((name) => rows.find((row) => row.fullName === name) ?? {}),
-    );
-    return { conn: { metadata: { read } } as unknown as Connection, read };
+  /** Answers like the Connect API: a template body for known names, an error code otherwise. */
+  function stubConnect(templates: Record<string, unknown>) {
+    const fetchStub = vi.fn(async (url: string) => {
+      const found = templates[decodeURIComponent(url.split("/prompt-templates/")[1] ?? "")];
+      return typeof found === "object"
+        ? Response.json(found)
+        : Response.json([{ errorCode: found ?? "TEMPLATE_NOT_FOUND" }], { status: 400 });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    return fetchStub;
   }
+  const template = (active: boolean) => ({ fields: { IsActive: { value: active } } });
 
-  async function statuses(conn: Connection, names: string[]) {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function verdicts(names: string[]) {
     const targets = names.map((name) => ({
       name,
       target: `generatePromptResponse://${name}`,
@@ -319,41 +331,34 @@ describe("promptTemplateResolver", () => {
     return promptTemplateResolver.resolveTargets?.(conn, targets);
   }
 
-  it("separates active, never-activated, and absent templates", async () => {
-    const { conn, read } = templateConn([ACTIVE, DRAFT]);
-    expect(await statuses(conn, ["Example_Reply", "Example_Draft", "Example_Gone"])).toEqual([
+  it("separates active, inactive, and absent templates", async () => {
+    stubConnect({ Example_Reply: template(true), Example_Draft: template(false) });
+    expect(await verdicts(["Example_Reply", "Example_Draft", "Example_Gone"])).toEqual([
       { status: "ok" },
-      { status: "missing", detail: expect.stringContaining("no active version") },
+      { status: "missing", detail: expect.stringContaining("not active") },
       { status: "missing", detail: expect.stringContaining("not found") },
     ]);
-    expect(read).toHaveBeenCalledWith("GenAiPromptTemplate", expect.any(Array));
     expect(await promptTemplateResolver.resolve(conn, ["Example_Reply", "Example_Draft"])).toEqual(
       new Set(["Example_Reply"]),
     );
   });
 
-  it("does not call an unreadable namespaced template missing", async () => {
-    const { conn } = templateConn([]);
-    expect(await statuses(conn, ["einstein_gpt__example"])).toMatchObject([
-      { status: "unverifiable" },
-    ]);
-  });
-
-  it("reads each name once, at most ten per call", async () => {
-    const names = Array.from({ length: 12 }, (_, index) => `Example_${index}`);
-    const { conn, read } = templateConn(
-      names.map((fullName) => ({ fullName, activeVersionIdentifier: "v1" })),
-    );
-    const verdicts = await statuses(conn, [...names, "Example_0"]);
-    expect(verdicts?.every((verdict) => verdict.status === "ok")).toBe(true);
-    expect(read.mock.calls.map(([, batch]) => batch.length)).toEqual([10, 2]);
-  });
-
-  it("returns null when the org cannot read prompt templates", async () => {
-    const read = vi.fn().mockRejectedValue(new Error("INVALID_TYPE"));
-    const conn = { metadata: { read } } as unknown as Connection;
-    expect(await statuses(conn, ["Example_Reply"])).toBeNull();
+  it("does not block on an org or response it cannot read", async () => {
+    stubConnect({ Example_Reply: "FUNCTIONALITY_NOT_ENABLED" });
+    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
     expect(await promptTemplateResolver.resolve(conn, ["Example_Reply"])).toBeNull();
+
+    stubConnect({ Example_Reply: { fields: {} } });
+    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
+  });
+
+  it("asks once per name", async () => {
+    const request = stubConnect({ "Odd name/1": template(true) });
+    expect(await verdicts(["Odd name/1", "Odd name/1"])).toEqual([
+      { status: "ok" },
+      { status: "ok" },
+    ]);
+    expect(request).toHaveBeenCalledOnce();
   });
 });
 

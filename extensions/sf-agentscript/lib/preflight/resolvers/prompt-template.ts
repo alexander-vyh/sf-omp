@@ -2,55 +2,49 @@
 /**
  * Resolver for `generatePromptResponse://X` — Prompt Template invocation.
  *
- * Reads `GenAiPromptTemplate` through the Metadata API, the only API that
- * exposes it. The queryable `Prompt` sObject is unrelated in-app guidance.
+ * Asks the Connect API for each template. It resolves names the way the runtime
+ * does, covers Salesforce-provided templates, and reports activation. Neither
+ * alternative does: the queryable `Prompt` sObject is unrelated in-app guidance,
+ * and `GenAiPromptTemplate` metadata can lack an active version for a template
+ * the org runs.
  */
 
 import type { Connection } from "@salesforce/core";
-import { boundedPromise } from "../../bounded-salesforce-transport.ts";
+import { boundedRestRequest } from "../../bounded-salesforce-transport.ts";
 import type { ActionTarget, TargetResolution, TargetResolver } from "../types.ts";
 
-/** `readMetadata()` accepts at most ten names per call. */
-const MAX_NAMES_PER_READ = 10;
-
-interface PromptTemplateRow {
-  fullName?: string;
-  activeVersionIdentifier?: string;
-}
+type TemplateState = "active" | "inactive" | "absent" | "unknown";
 
 export const promptTemplateResolver: TargetResolver = {
   schemes: ["generatePromptResponse"],
   metadataLabel: "Prompt Template",
   async resolve(conn: Connection, names: readonly string[]) {
-    const rows = await readPromptTemplates(conn, names);
-    if (!rows) return null;
-    return new Set(
-      [...rows].filter(([, row]) => row.activeVersionIdentifier).map(([name]) => name),
-    );
+    const states = await readTemplateStates(conn, names);
+    if ([...states.values()].includes("unknown")) return null;
+    return new Set(names.filter((name) => states.get(name) === "active"));
   },
   async resolveTargets(conn: Connection, targets: readonly ActionTarget[]) {
-    const rows = await readPromptTemplates(
+    const states = await readTemplateStates(
       conn,
       targets.map((target) => target.ref_name),
     );
-    if (!rows) return null;
     return targets.map(({ ref_name: name }): TargetResolution => {
-      const row = rows.get(name);
-      if (row?.activeVersionIdentifier) return { status: "ok" };
-      if (row) {
-        return {
-          status: "missing",
-          detail: `Prompt Template '${name}' exists but has no active version. Activate a version in Prompt Builder.`,
-        };
+      switch (states.get(name)) {
+        case "active":
+          return { status: "ok" };
+        case "inactive":
+          return {
+            status: "missing",
+            detail: `Prompt Template '${name}' exists but is not active. Activate a version in Prompt Builder.`,
+          };
+        case "absent":
+          return { status: "missing", detail: `Prompt Template '${name}' not found in the org.` };
+        default:
+          return {
+            status: "unverifiable",
+            detail: `Prompt Template lookup failed; cannot confirm '${name}' exists.`,
+          };
       }
-      // Salesforce-provided templates such as `einstein_gpt__…` read back empty too.
-      if (name.includes("__")) {
-        return {
-          status: "unverifiable",
-          detail: `Prompt Template '${name}' has a namespace, and the Metadata API did not return it; cannot confirm it exists.`,
-        };
-      }
-      return { status: "missing", detail: `Prompt Template '${name}' not found in the org.` };
     });
   },
   fixHint(name) {
@@ -58,27 +52,29 @@ export const promptTemplateResolver: TargetResolver = {
   },
 };
 
-/** Templates the org returned, by name, or null when the org could not be read. */
-async function readPromptTemplates(
+async function readTemplateStates(
   conn: Connection,
   names: readonly string[],
-): Promise<Map<string, PromptTemplateRow> | null> {
-  const metadata = conn.metadata as unknown as {
-    read(type: string, names: string[]): Promise<PromptTemplateRow | PromptTemplateRow[]>;
-  };
+): Promise<Map<string, TemplateState>> {
   const unique = [...new Set(names)];
-  const rows = new Map<string, PromptTemplateRow>();
+  const states = await Promise.all(unique.map((name) => readTemplateState(conn, name)));
+  return new Map(unique.map((name, index) => [name, states[index]]));
+}
+
+async function readTemplateState(conn: Connection, name: string): Promise<TemplateState> {
   try {
-    for (let start = 0; start < unique.length; start += MAX_NAMES_PER_READ) {
-      const result = await boundedPromise(
-        metadata.read("GenAiPromptTemplate", unique.slice(start, start + MAX_NAMES_PER_READ)),
-        "GenAiPromptTemplate metadata read",
-      );
-      // A name the org does not have comes back as an empty object.
-      for (const row of [result].flat()) if (row?.fullName) rows.set(row.fullName, row);
+    const response = await boundedRestRequest<{ fields?: { IsActive?: { value?: unknown } } }>(
+      conn,
+      `/einstein/prompt-templates/${encodeURIComponent(name)}`,
+      "GET",
+    );
+    if (response.ok === false) {
+      const [error] = [response.body].flat() as Array<{ errorCode?: string } | undefined>;
+      return error?.errorCode === "TEMPLATE_NOT_FOUND" ? "absent" : "unknown";
     }
+    const active = response.body.fields?.IsActive?.value;
+    return typeof active === "boolean" ? (active ? "active" : "inactive") : "unknown";
   } catch {
-    return null;
+    return "unknown";
   }
-  return rows;
 }

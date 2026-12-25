@@ -82,9 +82,7 @@ function parseArgs() {
 
 // Recipes selected for live lifecycle. Curated to ones whose .agent file
 // has zero `flow://` / `apex://` action targets (so the publish pre-flight
-// doesn't block) AND no backing-metadata dependencies. Recipes with
-// `generatePromptResponse://` URIs are still allowed because the pre-flight
-// reports them as 'unverifiable' rather than 'missing'.
+// doesn't block) AND no backing-metadata dependencies.
 //
 // Recipes with flow/apex deps that would block (SimpleQA, TemplateExpressions,
 // ReasoningInstructions, MultiSubagentNavigation, BidirectionalNavigation, etc.)
@@ -95,11 +93,9 @@ const LIVE_LIFECYCLE_RECIPES = [
   { name: "LanguageSettings", utterance: "Hello!" },
   { name: "SystemInstructionOverrides", utterance: "Hi there." },
   { name: "VariableManagement", utterance: "Hello." },
-  // PromptTemplateActions used to pass when generatePromptResponse:// was
-  // unverifiable. After Phase 2 of the resolver rollout we actually query
-  // Prompt.DeveloperName via Tooling, and the recipe references a template
-  // that isn't deployed in a clean STDM org. Pre-flight correctly blocks
-  // it; deploy the GenAiPromptTemplate first to add it back here.
+  // PromptTemplateActions references a template that isn't deployed in a clean
+  // STDM org, so pre-flight blocks it. Deploy the GenAiPromptTemplate first to
+  // add it back here.
 ];
 
 // -----------------------------------------------------------------------------

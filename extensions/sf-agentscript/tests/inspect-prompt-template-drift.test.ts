@@ -7,10 +7,10 @@ import { createToolTestContext } from "../../../lib/common/tests/extension-tool-
 import { registerAuthoringTool } from "../lib/authoring-tool.ts";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-const mocks = vi.hoisted(() => ({ read: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), request: vi.fn() }));
 vi.mock("../lib/agent-api-auth.ts", () => ({
   connForAgentApi: vi.fn(async () => ({
-    conn: { metadata: { read: mocks.read } },
+    conn: { metadata: { read: mocks.read }, request: mocks.request },
     cache: "hit",
   })),
 }));
@@ -53,6 +53,7 @@ beforeEach(async () => {
     activeVersionIdentifier: "synthetic-v1",
     templateVersions: [{ versionIdentifier: "synthetic-v1", content: "Old reply." }],
   });
+  mocks.request.mockReset().mockResolvedValue({ fields: { IsActive: { value: true } } });
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -98,7 +99,6 @@ describe("authoring inspect/check_targets prompt drift", () => {
     expect(JSON.stringify(result.content)).toContain(
       "content differs but active version unchanged",
     );
-    // One read by the target check and one by the drift comparison.
-    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(mocks.read).toHaveBeenCalledOnce();
   });
 });

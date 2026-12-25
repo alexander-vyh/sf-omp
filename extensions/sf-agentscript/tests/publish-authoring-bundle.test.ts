@@ -101,6 +101,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await rm(workDir, { recursive: true, force: true });
 });
 
@@ -215,13 +216,17 @@ describe("publishAgent action-target preflight", () => {
       ].join("\n"),
     );
     const { bundleDir } = await setupBundleDir(source);
+    const fetchStub = vi.fn(async (url: string) =>
+      url.endsWith("/Example_Draft")
+        ? Response.json({ fields: { IsActive: { value: false } } })
+        : Response.json([{ errorCode: "TEMPLATE_NOT_FOUND" }], { status: 400 }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
     const conn = {
       ...fakeConnection({ publishResp: { status: 200, body: {} } }),
-      metadata: {
-        read: vi.fn(async (_type: string, names: string[]) =>
-          names.map((name) => (name === "Example_Draft" ? { fullName: name } : {})),
-        ),
-      },
+      accessToken: "TOKEN",
+      instanceUrl: "https://example.my.salesforce.com",
+      getApiVersion: () => "68.0",
     };
 
     const error = (await publishAgent({
@@ -233,8 +238,10 @@ describe("publishAgent action-target preflight", () => {
     }).catch((cause: unknown) => cause)) as Error;
 
     expect(error.name).toBe("PreflightFailureError");
-    expect(error.message).toMatch(/Example_Draft: .*no active version/);
+    expect(error.message).toMatch(/Example_Draft: .*not active/);
     expect(error.message).toMatch(/Example_Gone: .*not found/);
+    const urls = fetchStub.mock.calls.map(([url]) => url);
+    expect(urls.filter((url) => !url.includes("/prompt-templates/"))).toEqual([]);
     expect(conn.request).not.toHaveBeenCalled();
   });
 });
