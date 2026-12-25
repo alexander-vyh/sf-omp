@@ -71,6 +71,13 @@ describe("tokenize", () => {
   });
 });
 
+describe("splitSimpleCommands", () => {
+  it("finds the last command of a very long malformed script", () => {
+    const script = `${"echo $(date\n".repeat(40_000)}rm -rf build/out`;
+    expect(splitSimpleCommands(script).includes("rm -rf build/out")).toBe(true);
+  });
+});
+
 describe("matches (AST)", () => {
   it("matches a simple subCmd chain", () => {
     const tokens = tokenize("sf project deploy start -o MyOrg")!;

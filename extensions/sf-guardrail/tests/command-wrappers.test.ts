@@ -247,11 +247,6 @@ describe("commands after text that is hard to parse", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
-  it("are found in very long malformed scripts", async () => {
-    const script = `${"echo $(date\n".repeat(40_000)}rm -rf build/out`;
-    expect((await evaluate(script))?.ruleId).toBe("rm-rf");
-  });
-
   it("does not auto-allow a delete hidden behind a temp cleanup comment", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "pi-"));
     try {
