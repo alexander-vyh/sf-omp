@@ -17,7 +17,6 @@ import { evaluateFilePolicy } from "./file-policy-gate.ts";
 import { evaluateOrgAwareRiskWithOrgLookup } from "./org-aware-risk-gate.ts";
 import { evaluateNativeToolRiskWithOrgLookup } from "./native-tool-risk-gate.ts";
 import { normalizeSafetySubject } from "./safety-subject.ts";
-import { addTargets, targetsSetInCell } from "./shell-targets.ts";
 import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
 
 export interface SafetyKernelInput {
@@ -51,9 +50,12 @@ export async function evaluateSafety(
   }
 
   if (subject.kind === "evalCell") {
-    const targets = addTargets(input.shellTargets ?? [], targetsSetInCell(subject.code));
-    return evaluateEvalCellRisk(subject, input.cwd, input.config, (command) =>
-      evaluateShellCommand({ kind: "shellCommand", toolName: "eval", command, targets }, input),
+    return evaluateEvalCellRisk(
+      { ...subject, targets: input.shellTargets },
+      input.cwd,
+      input.config,
+      (command, targets) =>
+        evaluateShellCommand({ kind: "shellCommand", toolName: "eval", command, targets }, input),
     );
   }
 

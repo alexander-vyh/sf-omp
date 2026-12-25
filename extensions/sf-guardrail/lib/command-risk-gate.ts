@@ -9,12 +9,14 @@
 import { matches } from "./bash-ast.ts";
 import { fingerprintCommand, fingerprintPath } from "./fingerprint.ts";
 import { evaluateCommand } from "./command-gate.ts";
+import { combineDecisions } from "./combined-decision.ts";
 import { effectiveCommands } from "./command-wrappers.ts";
 import {
   resolveAgentBrowserOrgContext,
   resolveAgentBrowserOrgContextWithLookup,
   resolveOrgContext,
   resolveOrgContextWithLookup,
+  type OrgContext,
 } from "./org-context.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
 import { safetyEnvelopeForCommand } from "./safety-envelope.ts";
@@ -72,8 +74,8 @@ export function evaluateCommandRisk(
 
   const orgDeletes =
     outcome.matched.id === "sf-org-delete"
-      ? effectiveCommands(subject.command, subject.targets).filter(({ tokens }) =>
-          matches(tokens, ORG_DELETE),
+      ? effectiveCommands(subject.command).filter(
+          ({ source, call, tokens }) => source === (call ?? source) && matches(tokens, ORG_DELETE),
         )
       : [];
   const orgCommand = orgDeletes[0]?.source ?? subject.command;
@@ -125,6 +127,55 @@ export async function evaluateCommandRiskWithOrgLookup(
   config: GuardrailConfig,
   sessionId?: string,
 ): Promise<CommandRiskResult | undefined> {
+  const result = await evaluateDefaultReading(subject, cwd, config, sessionId);
+  if (result?.kind !== "decision" || result.decision.ruleId !== "sf-org-delete") return result;
+  if (result.decision.action !== "confirm") return result;
+
+  // A delete that names no org may also hit one that an earlier command put in force.
+  const { decision } = result;
+  const decisions = [decision];
+  for (const { source, call, tokens } of effectiveCommands(subject.command, subject.targets)) {
+    if (call === undefined || call === source || !matches(tokens, ORG_DELETE)) continue;
+    const org = await resolveOrgContextWithLookup(source, cwd, config.productionAliases);
+    const exact = decision.approvalScope?.riskTier === "local_dangerous_exact";
+    const scope =
+      exact && decision.approvalScope
+        ? {
+            ...decision.approvalScope,
+            fingerprint: `${decision.fingerprint}|org=${org.orgId ?? org.alias}`,
+          }
+        : safetyEnvelopeForCommand(decision.ruleId, source, org);
+    decisions.unshift({
+      ...withOrg(decision, org),
+      fingerprint: scope.fingerprint,
+      approvalScope: scope,
+      orgCommand: source,
+      orgCall: call,
+    });
+  }
+  decision.orgCall = decisions[0].orgCall;
+  return { kind: "decision", decision: combineDecisions(decisions) ?? decision };
+}
+
+function withOrg(decision: ClassifiedDecision, org: OrgContext): ClassifiedDecision {
+  return {
+    ...decision,
+    orgAlias: org.alias,
+    orgType: org.type,
+    orgId: org.orgId,
+    orgUsername: org.username,
+    orgResolutionGuessed: org.guessed,
+    orgResolutionSource: org.source,
+    orgTargetExplicit: org.explicit,
+  };
+}
+
+async function evaluateDefaultReading(
+  subject: ShellCommandSafetySubject,
+  cwd: string,
+  config: GuardrailConfig,
+  sessionId?: string,
+): Promise<CommandRiskResult | undefined> {
   const fast = evaluateCommandRisk(subject, cwd, config, sessionId);
   if (fast?.kind !== "decision") return fast;
 
@@ -153,16 +204,9 @@ export async function evaluateCommandRiskWithOrgLookup(
   return {
     kind: "decision",
     decision: {
-      ...decision,
+      ...withOrg(decision, refinedOrg),
       fingerprint: scope.fingerprint,
       approvalScope: scope,
-      orgAlias: refinedOrg.alias,
-      orgType: refinedOrg.type,
-      orgId: refinedOrg.orgId,
-      orgUsername: refinedOrg.username,
-      orgResolutionGuessed: refinedOrg.guessed,
-      orgResolutionSource: refinedOrg.source,
-      orgTargetExplicit: refinedOrg.explicit,
     },
   };
 }

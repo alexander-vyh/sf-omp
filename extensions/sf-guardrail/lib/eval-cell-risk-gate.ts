@@ -8,21 +8,34 @@
  * can change what identical source does next time.
  */
 import { leadDecision } from "./combined-decision.ts";
+import { settingsIn } from "./command-wrappers.ts";
 import { evalCellCommands } from "./eval-cell.ts";
 import { fingerprintText } from "./fingerprint.ts";
 import { resolveOrgContextWithLookup } from "./org-context.ts";
+import { addTargets, targetsLastingAfterCell, targetsPassedInCell } from "./shell-targets.ts";
 import type { ClassifiedDecision, EvalCellSafetySubject, GuardrailConfig } from "./types.ts";
 
 export async function evaluateEvalCellRisk(
   subject: EvalCellSafetySubject,
   cwd: string,
   config: GuardrailConfig,
-  evaluateShell: (command: string) => Promise<ClassifiedDecision | undefined>,
+  evaluateShell: (
+    command: string,
+    targets: readonly string[],
+  ) => Promise<ClassifiedDecision | undefined>,
 ): Promise<ClassifiedDecision | undefined> {
   const { commands, opaque } = evalCellCommands(subject.code, subject.language);
+  // The cell's commands share its environment, so a target set by one counts for all.
+  const set = commands.map(settingsIn);
+  const targets = addTargets(subject.targets ?? [], [
+    ...targetsPassedInCell(subject.code).map(({ org }) => org),
+    ...targetsLastingAfterCell(subject.code).map(({ org }) => org),
+    ...set.flatMap(({ exported }) => exported.map(({ org }) => org)),
+    ...set.flatMap(({ configured }) => configured),
+  ]);
   const decisions: ClassifiedDecision[] = [];
   for (const command of commands) {
-    const decision = await evaluateShell(command);
+    const decision = await evaluateShell(command, targets);
     if (decision && decision.action !== "allow") decisions.push(decision);
   }
   for (const command of opaque) {

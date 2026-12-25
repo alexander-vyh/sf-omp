@@ -66,8 +66,9 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
     const shown = decisions.length === 0 ? subject.command : orgCommand;
     const decision = buildOrgAwareDecision(config, shown, orgCommand, org);
     if (!decision) continue;
-    if (call !== undefined && call !== orgCommand) {
-      decision.reason += `\n\nThe command names no org. An earlier SF_TARGET_ORG or \`sf config set\` may point it at ${target}.`;
+    decision.orgCall = call ?? orgCommand;
+    if (decision.orgCall !== orgCommand) {
+      decision.reason += `\n\nThe command names no org. An earlier SF_TARGET_ORG or \`sf config set\` may point it at ${target}. Add \`-o\` to say which org, or run \`unset SF_TARGET_ORG\` on its own to clear it.`;
     }
     decisions.push(decision);
   }

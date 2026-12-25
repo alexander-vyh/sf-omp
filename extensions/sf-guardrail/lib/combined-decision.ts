@@ -35,19 +35,25 @@ export function combineDecisions(
 
   const fingerprint = `set=${fingerprintText([...scopes.keys()].sort().join("\n"))}`;
   scopes.delete(scopeKey(lead));
-  const others = [...scopes.values()].map((item) =>
-    [item.promptTitle ?? item.ruleId, item.orgCommand].filter(Boolean).join(": "),
-  );
+  const others = [...scopes.values()].map((item) => {
+    const title = item.promptTitle ?? item.ruleId;
+    const org = item.orgAlias && !title.includes(item.orgAlias) ? ` (${item.orgAlias})` : "";
+    return [`${title}${org}`, item.orgCommand].filter(Boolean).join(": ");
+  });
+  const calls = new Set(decisions.map((item) => item.orgCall ?? scopeKey(item))).size;
   const listed = others.slice(0, MAX_LISTED);
   if (others.length > MAX_LISTED) listed.push(`…and ${others.length - MAX_LISTED} more`);
   return {
     ...lead,
     subject: decisions[0].subject,
     fingerprint,
-    reason: `${lead.reason}\n\nThe same call also runs:\n${listed.map((item) => `  ${item}`).join("\n")}`,
+    reason: `${lead.reason}\n\n${calls === 1 ? "It may instead run as" : "The same call also runs"}:\n${listed.map((item) => `  ${item}`).join("\n")}`,
     approvalScope: {
       fingerprint,
-      label: `these ${others.length + 1} risky commands together`,
+      label:
+        calls === 1
+          ? `this command against ${others.length + 1} possible orgs`
+          : `these ${calls} risky commands together`,
       riskTier: lead.approvalScope?.riskTier,
       operationFamily: lead.approvalScope?.operationFamily,
     },

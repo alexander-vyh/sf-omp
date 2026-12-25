@@ -19,7 +19,8 @@ fail-closed behavior, session approval memory, and audit path:
   `bash -c`, substitutions, multi-line scripts, and legacy `sfdx` ids. A command
   that names no org is judged by the default org and by any target that an earlier
   `SF_TARGET_ORG` or `sf config set` may have put in force, including one from an
-  earlier tool call. It cannot see what a script file or a command assembled from
+  earlier tool call, until a call that succeeds clearly replaces or clears it. It
+  cannot see what a script file or a command assembled from
   variables will run.
 - **Eval gate** reads each OMP `eval` cell and applies the command and org-aware
   rules to the commands it starts with `sh()`, `!cmd`, `subprocess`, `Bun.$` and

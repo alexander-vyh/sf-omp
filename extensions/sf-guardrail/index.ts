@@ -89,7 +89,7 @@ import {
 } from "./lib/approval-ledger.ts";
 import { renderApprovalDetail } from "./lib/approval-detail.ts";
 import { evaluateSafety } from "./lib/safety-kernel.ts";
-import { rememberedTargets, rememberTargets } from "./lib/target-memory.ts";
+import { callsAbandoned, callStarted, possibleTargets } from "./lib/target-memory.ts";
 import { type GuardrailConfigSource, loadConfig } from "./lib/config.ts";
 import { confirmDecision, isOperatorAutoApproveEnabled } from "./lib/hitl.ts";
 import { readGuardrailPiSettings } from "./lib/guardrail-settings.ts";
@@ -139,6 +139,7 @@ export default function sfGuardrail(pi: ExtensionAPI) {
   // projection keeps only the latest guidance while tool_call enforcement and
   // state-only approval/audit entries remain untouched.
   pi.on("before_agent_start", async (_event, ctx) => {
+    callsAbandoned(ctx.sessionManager);
     const { config } = getConfig();
     const prompt = loadPrompt(config);
     const stillFresh = (entry: { content: string | unknown[] }) => entry.content === prompt;
@@ -155,12 +156,8 @@ export default function sfGuardrail(pi: ExtensionAPI) {
   // ─── tool_call: the main enforcement seam ─────────────────────────────────
   pi.on("tool_call", async (event, ctx) => {
     const verdict = await judge(event, ctx);
-    const input = event.input as { command?: unknown; code?: unknown };
-    const source = event.toolName === "bash" ? input.command : input.code;
     // Only a call that runs can redirect the ones after it.
-    if (!verdict && SHELL_TOOLS.has(event.toolName) && typeof source === "string") {
-      rememberTargets(ctx.sessionManager.getSessionId(), event.toolName, source);
-    }
+    if (!verdict) callStarted(ctx.sessionManager, event);
     return verdict;
   });
 
@@ -175,9 +172,7 @@ export default function sfGuardrail(pi: ExtensionAPI) {
       config,
       sessionId,
       projectTrusted: ctx.isProjectTrusted(),
-      shellTargets: SHELL_TOOLS.has(event.toolName)
-        ? rememberedTargets(sessionId, event.toolName)
-        : undefined,
+      shellTargets: possibleTargets(ctx.sessionManager, event.toolName),
     });
     if (!decision) return undefined;
 
@@ -328,9 +323,6 @@ async function openGuardrailInManager(
     return;
   }
 }
-
-/** Tools whose environment lasts from one call to the next. */
-const SHELL_TOOLS = new Set<string>(["bash", "eval"]);
 
 const GUARDRAIL_SUBCOMMANDS = [
   {

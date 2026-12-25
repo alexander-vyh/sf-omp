@@ -140,6 +140,8 @@ export interface EvalCellSafetySubject {
   toolName: "eval";
   language: string;
   code: string;
+  /** Target orgs that earlier cells may have left in this environment. */
+  targets?: readonly string[];
 }
 
 export interface NativeToolSafetySubject {
@@ -242,6 +244,8 @@ export interface ClassifiedDecision {
   orgResolutionSource?: GuardrailOrgResolutionSource;
   orgTargetExplicit?: boolean;
   orgCommand?: string;
+  /** The command as typed, shared by its readings against different orgs. */
+  orgCall?: string;
   /** Fin workspace kind for SF Fin / Intercom MCP mutations (`prod`/`unknown` are production-like). */
   finWorkspaceKind?: "test" | "prod" | "unknown";
 }
