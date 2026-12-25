@@ -168,8 +168,13 @@ function readArgv(tokens: Token[], open: number, call: string): TokenizedCommand
       if (depth === 0 && isPunct(tokens[i], "+")) words.push(SPREAD);
       continue;
     }
-    // Options objects and keyword arguments end the argument list.
-    if (isPunct(token, "{") || (token.kind === "word" && isPunct(tokens[i + 1], "="))) break;
+    // Options objects, keyword arguments, and a mismatched `}` end the argument list.
+    if (
+      isPunct(token, "{") ||
+      isPunct(token, "}") ||
+      (token.kind === "word" && isPunct(tokens[i + 1], "="))
+    )
+      break;
 
     if (token.kind === "string") {
       const { value, end } = readConcatenation(tokens, i);
@@ -262,7 +267,7 @@ function lex(code: string, python: boolean, found: Set<string>): Token[] {
       i = end < 0 ? code.length : end + 2;
       continue;
     }
-    if (!python && ch === "/" && startsRegex(tokens.at(-1))) {
+    if (!python && ch === "/" && startsRegex(tokens)) {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.exec(code.slice(i));
       if (regex) {
         i += regex[0].length;
@@ -294,8 +299,16 @@ function lex(code: string, python: boolean, found: Set<string>): Token[] {
   return tokens;
 }
 
-function startsRegex(previous: Token | undefined): boolean {
+function startsRegex(tokens: Token[]): boolean {
+  const previous = tokens.at(-1);
   if (!previous || previous.kind === "line") return true;
+  // `x++ / 2` divides.
+  if (
+    (isPunct(previous, "+") || isPunct(previous, "-")) &&
+    isPunct(tokens.at(-2), previous.value)
+  ) {
+    return false;
+  }
   if (previous.kind === "word") return /^(?:return|typeof|case|in|of|await)$/.test(previous.value);
   return previous.kind === "punct" && !")]}".includes(previous.value);
 }

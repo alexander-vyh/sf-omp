@@ -760,7 +760,7 @@
     "entry": "extensions/sf-guardrail/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 7785
+    "srcLoc": 8036
   },
   {
     "id": "sf-integrate",

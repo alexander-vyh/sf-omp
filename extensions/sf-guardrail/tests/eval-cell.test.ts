@@ -212,3 +212,24 @@ describe("eval cells that stay prompt-free", () => {
     expect(await evaluate(language, code)).toBeUndefined();
   });
 });
+
+describe("eval cells the lexer misreads", () => {
+  it.each<["py" | "js", string]>([
+    ["py", "rows = [1, 2}"],
+    ["py", 'x = {"out": run("a", "b"}'],
+    ["js", 'const o = { args: ["a", "b" };'],
+    ["js", "const y = { a: [n++ / 2, 1], b: 3 / 4 };"],
+    ["js", "if (ok) { run(a, b++ / 2); c = d / 2 }"],
+  ])("returns instead of looping: %s %s", async (language, code) => {
+    expect(await evaluate(language, code)).toBeUndefined();
+  });
+
+  it("still finds a write after a mismatched bracket", async () => {
+    expect((await evaluate("py", `rows = [1, 2}\nsh("${UPDATE}")`))?.ruleId).toBe(
+      "sf-data-mutate-prod",
+    );
+    expect(
+      (await evaluate("js", `const y = [n++ / 2, 1]; await sh("${UPDATE}"); 3 / 4`))?.ruleId,
+    ).toBe("sf-data-mutate-prod");
+  });
+});

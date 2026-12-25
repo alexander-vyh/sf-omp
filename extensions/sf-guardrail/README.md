@@ -11,7 +11,7 @@ fail-closed behavior, session approval memory, and audit path:
 
 - **Policies** protect files as no-access, read-only, or explicit no-op.
 - **Command gate** structurally matches dangerous commands, including commands
-  later in simple shell chains.
+  later in shell chains and scripts.
 - **Org-aware gate** applies production-level policy after resolving the target
   org type; unresolved targets fail closed. It covers `sf` data, deploy,
   anonymous Apex, package, agent, user-access, REST-write and GraphQL commands,
@@ -23,6 +23,9 @@ fail-closed behavior, session approval memory, and audit path:
   similar. Each approval covers one run of the cell. A Salesforce command built at run
   time needs approval on production. It cannot see helpers defined in an earlier
   approved cell, script files, or direct HTTP calls.
+- **Several commands in one call** are approved together. The prompt lists each
+  risky command, a block rule wins, and a session approval covers only that exact
+  set of commands.
 - **Native-tool gate** classifies known durable mutations from Agent Script,
   SF Flow, Data 360, Apex, Slack, SOQL, and SF Browser surfaces.
 

@@ -10,6 +10,7 @@
  * Keep this module pure: no Pi Runtime UI, session, notification, or
  * persistence side effects belong here.
  */
+import { combineDecisions } from "./combined-decision.ts";
 import { evaluateCommandRiskWithOrgLookup } from "./command-risk-gate.ts";
 import { evaluateEvalCellRisk } from "./eval-cell-risk-gate.ts";
 import { evaluateFilePolicy } from "./file-policy-gate.ts";
@@ -66,7 +67,9 @@ async function evaluateShellCommand(
     input.sessionId,
   );
   if (commandRisk?.kind === "allowListed") return undefined;
-  if (commandRisk?.kind === "decision") return commandRisk.decision;
+  // Only a dangerous-command confirmation leaves the org-aware rules to check.
+  if (commandRisk && commandRisk.decision.action !== "confirm") return commandRisk.decision;
 
-  return evaluateOrgAwareRiskWithOrgLookup(subject, input.cwd, input.config);
+  const orgRisk = await evaluateOrgAwareRiskWithOrgLookup(subject, input.cwd, input.config);
+  return combineDecisions([commandRisk?.decision, orgRisk].filter((item) => item !== undefined));
 }

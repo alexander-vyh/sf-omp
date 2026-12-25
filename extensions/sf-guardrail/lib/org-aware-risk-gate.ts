@@ -5,7 +5,8 @@
  * Evaluates shell Safety Subjects against org-aware rules after the command
  * risk gate has had a chance to block, allow, or short-circuit.
  */
-import { matches } from "./bash-ast.ts";
+import { extractTargetOrg, matches } from "./bash-ast.ts";
+import { combineDecisions } from "./combined-decision.ts";
 import { effectiveCommands } from "./command-wrappers.ts";
 import { evaluateOrgAware } from "./org-aware-gate.ts";
 import { resolveOrgContext, resolveOrgContextWithLookup, type OrgContext } from "./org-context.ts";
@@ -18,13 +19,14 @@ export function evaluateOrgAwareRisk(
   cwd: string,
   config: GuardrailConfig,
 ): ClassifiedDecision | undefined {
+  const decisions: ClassifiedDecision[] = [];
   for (const { source: orgCommand } of effectiveCommands(subject.command)) {
     const org = resolveOrgContext(orgCommand, cwd, config.productionAliases);
     const decision = buildOrgAwareDecision(config, subject.command, orgCommand, org);
-    if (decision) return decision;
+    if (decision) decisions.push(decision);
   }
 
-  return undefined;
+  return combineDecisions(decisions);
 }
 
 export async function evaluateOrgAwareRiskWithOrgLookup(
@@ -32,6 +34,8 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
   cwd: string,
   config: GuardrailConfig,
 ): Promise<ClassifiedDecision | undefined> {
+  const decisions: ClassifiedDecision[] = [];
+  const orgs = new Map<string | undefined, OrgContext>();
   for (const { source: orgCommand, tokens } of effectiveCommands(subject.command)) {
     if (
       !config.orgAwareGate.rules.some(
@@ -44,11 +48,15 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
     )
       continue;
     // Check matching risky commands even when the cached default is non-production.
-    const org = await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases);
+    const target = extractTargetOrg(tokens);
+    const org =
+      orgs.get(target) ??
+      (await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases));
+    orgs.set(target, org);
     const decision = buildOrgAwareDecision(config, subject.command, orgCommand, org);
-    if (decision) return decision;
+    if (decision) decisions.push(decision);
   }
-  return undefined;
+  return combineDecisions(decisions);
 }
 
 function buildOrgAwareDecision(

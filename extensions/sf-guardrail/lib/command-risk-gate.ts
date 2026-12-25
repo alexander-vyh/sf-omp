@@ -6,8 +6,10 @@
  * Safety Subjects. Custom allowedPatterns intentionally short-circuit later
  * command/org-aware gates to preserve existing commandGate semantics.
  */
+import { matches } from "./bash-ast.ts";
 import { fingerprintCommand, fingerprintPath } from "./fingerprint.ts";
 import { evaluateCommand } from "./command-gate.ts";
+import { effectiveCommands } from "./command-wrappers.ts";
 import {
   resolveAgentBrowserOrgContext,
   resolveAgentBrowserOrgContextWithLookup,
@@ -18,6 +20,8 @@ import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
 import { safetyEnvelopeForCommand } from "./safety-envelope.ts";
 import { detectSafeTempCleanup } from "./temp-cleanup.ts";
 import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
+
+const ORG_DELETE = { cmd: "sf", subCmd: ["org", "delete"] };
 
 export type CommandRiskResult =
   { kind: "decision"; decision: ClassifiedDecision } | { kind: "allowListed" };
@@ -66,13 +70,24 @@ export function evaluateCommandRisk(
     };
   }
 
+  const orgDeletes =
+    outcome.matched.id === "sf-org-delete"
+      ? effectiveCommands(subject.command).filter(({ tokens }) => matches(tokens, ORG_DELETE))
+      : [];
+  const orgCommand = orgDeletes[0]?.source ?? subject.command;
   const org =
     outcome.matched.id === "sf-org-delete"
-      ? resolveOrgContext(subject.command, cwd, config.productionAliases)
+      ? resolveOrgContext(orgCommand, cwd, config.productionAliases)
       : outcome.matched.id === "agent-browser-direct"
         ? resolveAgentBrowserOrgContext(subject.command, cwd, config.productionAliases, sessionId)
         : undefined;
-  const scope = safetyEnvelopeForCommand(outcome.matched.id, subject.command, org);
+  // An approval for "deleting this org" must not carry other risky commands along.
+  const alone = outcome.action === "confirm" && outcome.alsoMatched === 0 && orgDeletes.length <= 1;
+  const scope = safetyEnvelopeForCommand(
+    outcome.matched.id,
+    alone ? orgCommand : subject.command,
+    alone ? org : undefined,
+  );
   return {
     kind: "decision",
     decision: {
@@ -91,7 +106,7 @@ export function evaluateCommandRisk(
       orgResolutionGuessed: org?.guessed,
       orgResolutionSource: org?.source,
       orgTargetExplicit: org?.explicit,
-      orgCommand: org ? subject.command : undefined,
+      orgCommand: org ? orgCommand : undefined,
     },
   };
 }
@@ -123,7 +138,10 @@ export async function evaluateCommandRiskWithOrgLookup(
           sessionId,
         )
       : await resolveOrgContextWithLookup(decision.orgCommand, cwd, config.productionAliases);
-  const scope = safetyEnvelopeForCommand(decision.ruleId, decision.orgCommand, refinedOrg);
+  const scope =
+    decision.approvalScope?.riskTier === "local_dangerous_exact"
+      ? decision.approvalScope
+      : safetyEnvelopeForCommand(decision.ruleId, decision.orgCommand, refinedOrg);
   return {
     kind: "decision",
     decision: {
