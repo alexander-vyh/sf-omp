@@ -26,6 +26,8 @@ export interface SafetyKernelInput {
   config: GuardrailConfig;
   sessionId?: string;
   projectTrusted?: boolean;
+  /** Target orgs that earlier calls may have left in this tool's shell. */
+  shellTargets?: readonly string[];
 }
 export type GuardrailDecision = ClassifiedDecision;
 
@@ -48,12 +50,16 @@ export async function evaluateSafety(
   }
 
   if (subject.kind === "evalCell") {
-    return evaluateEvalCellRisk(subject, input.cwd, input.config, (command) =>
-      evaluateShellCommand({ kind: "shellCommand", toolName: "eval", command }, input),
+    return evaluateEvalCellRisk(
+      { ...subject, targets: input.shellTargets },
+      input.cwd,
+      input.config,
+      (command, targets) =>
+        evaluateShellCommand({ kind: "shellCommand", toolName: "eval", command, targets }, input),
     );
   }
 
-  return evaluateShellCommand(subject, input);
+  return evaluateShellCommand({ ...subject, targets: input.shellTargets }, input);
 }
 
 async function evaluateShellCommand(

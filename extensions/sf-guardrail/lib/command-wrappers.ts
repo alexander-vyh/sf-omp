@@ -17,9 +17,16 @@ import {
   type TokenizedCommand,
   tokenizeSimpleCommands,
 } from "./bash-ast.ts";
+import {
+  addTargets,
+  TARGET_VARIABLE,
+  targetsConfiguredBy,
+  targetsExportedBy,
+  type TargetSetting,
+} from "./shell-targets.ts";
 
 const MAX_DEPTH = 5;
-export const SHELL_HEADS = new Set(["bash", "sh", "zsh"]);
+export const SHELL_HEADS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 
 export type WrapperSpec = {
   optionsWithValue?: readonly string[];
@@ -65,6 +72,21 @@ const EXTRA_WRAPPERS: Record<string, WrapperSpec> = {
     optionsWithValue: ["-n", "-I", "-J", "-L", "-P", "-R", "-S", "-a", "-d", "-E", "-s"],
   },
   gtimeout: COMMAND_WRAPPERS.timeout,
+  doas: { optionsWithValue: ["-u", "-C"] },
+  stdbuf: { optionsWithValue: ["-i", "-o", "-e"] },
+  caffeinate: { optionsWithValue: ["-t", "-w"] },
+  setsid: {},
+  parallel: {
+    optionsWithValue: ["-j", "--jobs", "-n", "-N", "-L", "-a", "-C", "-I", "-S"].concat([
+      "--colsep",
+      "--delay",
+      "--halt",
+      "--joblog",
+      "--results",
+      "--retries",
+      "--timeout",
+    ]),
+  },
   "{": {},
   "!": {},
   if: {},
@@ -104,34 +126,96 @@ const LEGACY_SF_COMMANDS: Record<string, string> = {
   "force user create": "org create user",
 };
 
-const TARGET_ORG_ENV = /^(?:SF_TARGET_ORG|SFDX_DEFAULTUSERNAME)=(.*)$/s;
+const PACKAGE_RUNNERS = new Set(["npx", "bunx", "pnpm", "yarn", "npm"]);
+/** These also accept the whole command as one argument. */
+const SCRIPT_WRAPPERS = new Set(["parallel", "watch"]);
+
+/**
+ * An effective command. An `sf` call that names no org has one reading for the
+ * default org, whose `source` equals `call`, and one for each other target that
+ * may be in force.
+ */
+export interface EffectiveCommand extends SimpleCommand {
+  call?: string;
+}
 
 /**
  * Every simple command in `command` with wrappers removed. `source` stays the
  * original text when nothing had to be rewritten.
+ *
+ * `targets` are orgs that earlier calls may have put in force. Targets set
+ * anywhere in `command` are added to them.
  */
-export function effectiveCommands(command: string): SimpleCommand[] {
-  return tokenizeSimpleCommands(command).flatMap((item) => resolve(item, undefined, 0));
+export function effectiveCommands(
+  command: string,
+  targets: readonly string[] = [],
+): EffectiveCommand[] {
+  const plain = resolveScript(command, [], {}, 0);
+  const { exported, configured } = settingsOf(plain);
+  const all = addTargets(targets, [...exported.map(({ org }) => org), ...configured]);
+  return all.length > 0 ? resolveScript(command, all, {}, 0) : plain;
 }
 
-function resolve(item: SimpleCommand, envTarget: string | undefined, depth: number) {
+/** Targets that `command` sets for later commands. */
+export function settingsIn(command: string): {
+  exported: TargetSetting[];
+  configured: string[];
+} {
+  return settingsOf(resolveScript(command, [], {}, 0));
+}
+
+function settingsOf(commands: EffectiveCommand[]) {
+  return {
+    exported: commands.flatMap(({ tokens }) => targetsExportedBy(tokens)),
+    configured: commands.flatMap(({ tokens }) => targetsConfiguredBy(tokens)),
+  };
+}
+
+/** Targets given to one command, as in `SF_TARGET_ORG=x sf …`, by variable name. */
+type InlineTargets = Record<string, string>;
+
+function resolve(
+  item: SimpleCommand,
+  targets: readonly string[],
+  outer: InlineTargets,
+  depth: number,
+): EffectiveCommand[] {
   const { head, args } = item.tokens;
   if (depth > MAX_DEPTH) return [item];
 
-  const words = [head, ...args];
-  const target = words.map((word) => TARGET_ORG_ENV.exec(word)?.[1]).find(Boolean) ?? envTarget;
+  const inline = { ...outer };
+  for (const word of [head, ...args]) {
+    const [, variable, org] = TARGET_VARIABLE.exec(word) ?? [];
+    if (variable && org) inline[variable] = org;
+  }
   const again = (next: TokenizedCommand) =>
-    resolve({ source: quote(next), tokens: next }, target, depth + 1);
+    resolve({ source: quote(next), tokens: next }, targets, inline, depth + 1);
+  const script = (text: string) => resolveScript(text, targets, inline, depth + 1);
 
   if (SHELL_HEADS.has(head)) {
     const index = args.findIndex((arg) => /^-[a-z]*c$/.test(arg));
-    const script = index >= 0 ? args[index + 1] : undefined;
-    return script ? resolveScript(script, target, depth) : [item];
+    const text = index >= 0 ? args[index + 1] : undefined;
+    return text ? script(text) : [item];
   }
-  if (head === "eval") return resolveScript(args.join(" "), target, depth);
+  if (head === "eval") return script(args.join(" "));
 
-  if (head === "npx") {
-    const index = args.findIndex((arg) => /^(?:sf|sfdx|@salesforce\/cli(?:@.*)?)$/.test(arg));
+  if (head === "find") {
+    const runs = args.flatMap((arg, index) => {
+      if (!/^-(?:exec|execdir|ok|okdir)$/.test(arg)) return [];
+      const end = args.findIndex((word, at) => at > index && (word === ";" || word === "+"));
+      const [first, ...rest] = args.slice(index + 1, end < 0 ? undefined : end);
+      return first ? again({ head: basename(first), args: rest }) : [];
+    });
+    return runs.length > 0 ? runs : [item];
+  }
+
+  if (PACKAGE_RUNNERS.has(head)) {
+    const isPackage = (arg: string) => /^@salesforce\/cli(?:@.*)?$/.test(arg);
+    const isCli = (arg: string) => arg === "sf" || arg === "sfdx";
+    let index = args.findIndex((arg) => isPackage(arg) || isCli(arg));
+    // `npx -p @salesforce/cli sf …` names the package, then the program.
+    const next = args.findIndex((arg, at) => at > index && arg !== "--");
+    if (index >= 0 && isPackage(args[index]) && isCli(args[next] ?? "")) index = next;
     return index >= 0 ? again({ head: "sf", args: args.slice(index + 1) }) : [item];
   }
 
@@ -140,19 +224,45 @@ function resolve(item: SimpleCommand, envTarget: string | undefined, depth: numb
     : (COMMAND_WRAPPERS[head] ?? EXTRA_WRAPPERS[head]);
   if (wrapper) {
     const index = commandIndexAfterOptions(args, wrapper);
+    // `env -S 'sf …'`, among env's own options only.
+    const split = args.slice(0, index).findIndex((arg) => ENV_SPLIT.test(arg));
+    if (head === "env" && split >= 0) {
+      const [first, ...rest] = args.slice(split);
+      return script([first.replace(ENV_SPLIT, ""), ...rest].join(" "));
+    }
     if (index === undefined) return [item];
+    // `watch "sf …"` and `parallel "sf … {}" ::: a b` take one quoted script.
+    if (SCRIPT_WRAPPERS.has(head) && /\s/.test(args[index] ?? "")) return script(args[index] ?? "");
     return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
   }
 
   if (head !== "sf" && head !== "sfdx") return [item];
   const tokens = { head: "sf", args: currentSfArgs(args) };
-  if (target && !extractTargetOrg(tokens)) tokens.args.push("--target-org", target);
+  const directed = (org: string) => {
+    const words = { head: "sf", args: [...tokens.args, "--target-org", org] };
+    return { source: quote(words), tokens: words };
+  };
+  if (!extractTargetOrg(tokens)) {
+    const { SF_TARGET_ORG: named, SFDX_DEFAULTUSERNAME: legacy } = inline;
+    if (named) return [directed(named)];
+    // The legacy variable gives way to an exported SF_TARGET_ORG.
+    if (legacy) return addTargets(targets, [legacy]).map(directed);
+  }
   const unchanged = depth === 0 && head === "sf" && tokens.args.join("\0") === args.join("\0");
-  return [unchanged ? item : { source: quote(tokens), tokens }];
+  const plain = unchanged ? item : { source: quote(tokens), tokens };
+  const others = extractTargetOrg(tokens) ? [] : targets.map(directed);
+  return [...others, plain].map((reading) => ({ ...reading, call: plain.source }));
 }
 
-function resolveScript(script: string, target: string | undefined, depth: number): SimpleCommand[] {
-  return tokenizeSimpleCommands(script).flatMap((item) => resolve(item, target, depth + 1));
+const ENV_SPLIT = /^(?:-[A-Za-z]*S|--split-string=?)/;
+
+function resolveScript(
+  text: string,
+  targets: readonly string[],
+  inline: InlineTargets,
+  depth: number,
+): EffectiveCommand[] {
+  return tokenizeSimpleCommands(text).flatMap((item) => resolve(item, targets, inline, depth));
 }
 
 /** Rewrite `data:update:record` and legacy `force …` ids to the current spelling. */
