@@ -224,6 +224,29 @@ describe("commands after text that is hard to parse", () => {
     }
   });
 
+  it("are not invented from a commit or PR message", async () => {
+    for (const line of [
+      "We don't run rm -rf build in CI anymore.",
+      "- don't call sudo",
+      "It doesn't call sf org delete scratch anymore",
+    ]) {
+      const body = `fix: it's fixed now\n\n${line}`;
+      for (const command of [
+        `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`,
+        `cat > notes.md <<'EOF'\n${body}\nEOF`,
+      ]) {
+        expect(await evaluate(command), command).toBeUndefined();
+      }
+    }
+  });
+
+  it("stay cheap to find when a heredoc writes code full of <<", async () => {
+    const started = performance.now();
+    const code = 'std::cout << "it\'s " << x << "\\n";\n'.repeat(20_000);
+    await evaluate(`cat > main.cpp <<'EOF'\n${code}EOF`);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("are found in very long malformed scripts", async () => {
     const script = `${"echo $(date\n".repeat(40_000)}rm -rf build/out`;
     expect((await evaluate(script))?.ruleId).toBe("rm-rf");

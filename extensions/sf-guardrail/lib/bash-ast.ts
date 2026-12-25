@@ -53,6 +53,9 @@ export function tokenize(command: string): TokenizedCommand | undefined {
   return first ? tokenizeSimple(first) : undefined;
 }
 
+/** A command that runs its standard input as a script. */
+const SCRIPT_READER = /(?:^|[\s/;&|(])(?:ba|da|k|z)?sh(?=\s|$)|(?:^|[\s/;&|(])ssh\s/;
+
 /** Deeper nesting is read as text, which keeps hostile input linear. */
 const MAX_NESTING = 20;
 
@@ -83,6 +86,7 @@ function commandGroups(command: string, depth = 0): string[][] {
   let lost = false;
   let afterOperator = false;
   let wordStart = true;
+  let lineStart = 0;
   let i = 0;
 
   // Not `push(...groups)`: a very long script would exceed the argument limit.
@@ -182,16 +186,18 @@ function commandGroups(command: string, depth = 0): string[][] {
         groups.push([]);
         afterOperator = false;
       }
+      const runsScript = heredocs.length > 0 && SCRIPT_READER.test(source.slice(lineStart, i));
       i += 1;
       for (const item of heredocs.splice(0)) {
         const body = readHeredoc(source, i, item, false);
-        // Line by line, so a quote in prose cannot swallow the next command, and
-        // as a whole, so a command after a multi-line string is seen.
+        // Line by line, so a quote in prose cannot swallow the next command. A body
+        // that a shell runs is also read whole, to follow its multi-line strings.
         for (const line of joinContinued(body.lines)) addNested(commandGroups(line, depth + 1));
-        if (body.lines.length > 1) addNested(commandGroups(body.lines.join("\n"), depth + 1));
+        if (runsScript) addNested(commandGroups(body.lines.join("\n"), depth + 1));
         lost ||= !body.closed;
         i = body.end;
       }
+      lineStart = i;
       wordStart = true;
       continue;
     }
