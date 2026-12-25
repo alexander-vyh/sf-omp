@@ -318,10 +318,15 @@ function formatInfoRow(
   label: string,
   value: string,
   iconColor: (text: string) => string = ACCENT,
+  width = Infinity,
 ): string {
   const iconCell = padVisible(iconColor(icon), ICON_COL_WIDTH);
-  const labelCell = padVisible(`${BOLD}${ACCENT(label)}${RESET}`, LABEL_COL_WIDTH);
-  return ` ${iconCell} ${labelCell}  ${value}`;
+  const styledLabel = `${BOLD}${ACCENT(label)}${RESET}`;
+  const labelCell = padVisible(styledLabel, LABEL_COL_WIDTH);
+  const aligned = ` ${iconCell} ${labelCell}  ${value}`;
+  return width === Infinity || visibleWidth(aligned) <= width
+    ? aligned
+    : ` ${iconCell} ${styledLabel}  ${value}`;
 }
 
 function formatGlyphInfoRow(
@@ -606,6 +611,9 @@ function formatLspStatusValue(data: SplashData): string {
 
   const languages: SupportedLspLanguage[] = ["apex", "lwc", "agentscript"];
   const parts = languages.map((language) => {
+    if (language === "agentscript" && data.agentScriptDiagnosticsActive) {
+      return SF_GREEN("✓ Agent Script (built-in)");
+    }
     const availability = data.lspHealth?.byLanguage[language].availability ?? "unknown";
     const label = languageFullName(language);
     if (availability === "available") return SF_GREEN(`✓ ${label}`);
@@ -1031,11 +1039,11 @@ function buildLeftColumn(
     }
   }
 
-  // Salesforce developer runtime readiness stays grouped: CLI first, then
-  // the three language servers, followed by their shared Node.js runtime.
-  // sf-lsp owns probing; this row only renders its shared snapshot.
+  // Welcome combines standalone server readiness with the active Agent Script provider.
   lines.push(formatGlyphInfoRow("cli", mode, "SF CLI", formatSfCliStatusValue(data, mode)));
-  lines.push(formatGlyphInfoRow("lsp", mode, "SF LSP", formatLspStatusValue(data)));
+  lines.push(
+    formatInfoRow(glyph("lsp", mode), "SF LSP", formatLspStatusValue(data), ACCENT, colWidth),
+  );
 
   lines.push(
     formatGlyphInfoRow("nodeRuntime", mode, "Node.js", formatNodeRuntimeStatusValue(data)),

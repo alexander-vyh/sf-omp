@@ -929,7 +929,7 @@
     "entry": "extensions/sf-lsp/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 4220
+    "srcLoc": 4214
   },
   {
     "id": "sf-lwc",
@@ -1468,6 +1468,6 @@
     "entry": "extensions/sf-welcome/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 5752
+    "srcLoc": 5772
   }
 ]

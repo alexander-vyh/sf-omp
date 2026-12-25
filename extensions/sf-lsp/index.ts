@@ -99,6 +99,7 @@ import type {
 import { SF_PI_DIAGNOSTICS_DETAILS_KEY } from "../../lib/common/display/diagnostics.ts";
 import type { LspDiagnostic, SupportedLanguage } from "./lib/types.ts";
 import {
+  hasAgentScriptDiagnosticsOwner,
   resetSfLspHealth,
   setSfLspActivity,
   setSfLspHealthFromDoctor,
@@ -317,7 +318,7 @@ export default function sfLspExtension(pi: ExtensionAPI) {
     // metadata it stamps onto `event.details` so the transcript stays
     // accurate for `.agent` edits. Load order is alphabetical, so the
     // sf-agentscript extension always runs before us.
-    if (language === "agentscript" && isAgentScriptHandlerInstalled(pi)) {
+    if (language === "agentscript" && hasAgentScriptDiagnosticsOwner(pi)) {
       observeExternalDiagnostics(pi, event, filePath, language);
       return undefined;
     }
@@ -798,14 +799,6 @@ export default function sfLspExtension(pi: ExtensionAPI) {
 // -------------------------------------------------------------------------------------------------
 // Helpers
 // -------------------------------------------------------------------------------------------------
-
-function isAgentScriptHandlerInstalled(pi: ExtensionAPI): boolean {
-  try {
-    return pi.getCommands().some((command) => command.name === "sf-agentscript");
-  } catch {
-    return false;
-  }
-}
 
 function basename(p: string): string {
   const idx = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));

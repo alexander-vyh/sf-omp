@@ -263,6 +263,8 @@ export interface SplashData {
   lspEnabled?: boolean;
   /** Shared in-process LSP readiness snapshot. Welcome reads; sf-lsp owns probing. */
   lspHealth?: SfLspHealthSnapshot;
+  /** The loaded SF Agent Script extension owns `.agent` diagnostics. */
+  agentScriptDiagnosticsActive?: boolean;
   /** Current Node.js runtime support status. Pure process-local read. */
   nodeRuntime?: NodeRuntimeStatusInfo;
   /** Bundled Nerd Font / glyph fallback status. Cache-first then local-only refresh. */
