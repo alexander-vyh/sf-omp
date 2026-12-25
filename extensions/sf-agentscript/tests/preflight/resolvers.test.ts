@@ -298,14 +298,62 @@ describe("externalServiceResolver", () => {
 });
 
 describe("promptTemplateResolver", () => {
-  it("queries Prompt.DeveloperName via Tooling API (for generatePromptResponse://)", async () => {
-    expect(promptTemplateResolver.schemes).toEqual(["generatePromptResponse"]);
-    const { conn, captured } = fakeConn([{ DeveloperName: "Generate_Schedule" }]);
-    const found = await promptTemplateResolver.resolve(conn, ["Generate_Schedule"]);
-    expect(found?.has("Generate_Schedule")).toBe(true);
-    expect(decode(captured.url)).toContain("/tooling/query");
-    expect(decode(captured.url)).toContain("FROM Prompt");
-    expect(decode(captured.url)).toContain("Status = 'Active'");
+  const ACTIVE = { fullName: "Example_Reply", activeVersionIdentifier: "v1" };
+  const DRAFT = { fullName: "Example_Draft" };
+
+  // Like the org, answers an unknown name with an empty object.
+  function templateConn(rows: Array<{ fullName: string }>) {
+    const read = vi.fn(async (_type: string, names: string[]) =>
+      names.map((name) => rows.find((row) => row.fullName === name) ?? {}),
+    );
+    return { conn: { metadata: { read } } as unknown as Connection, read };
+  }
+
+  async function statuses(conn: Connection, names: string[]) {
+    const targets = names.map((name) => ({
+      name,
+      target: `generatePromptResponse://${name}`,
+      scheme: "generatePromptResponse",
+      ref_name: name,
+    }));
+    return promptTemplateResolver.resolveTargets?.(conn, targets);
+  }
+
+  it("separates active, never-activated, and absent templates", async () => {
+    const { conn, read } = templateConn([ACTIVE, DRAFT]);
+    expect(await statuses(conn, ["Example_Reply", "Example_Draft", "Example_Gone"])).toEqual([
+      { status: "ok" },
+      { status: "missing", detail: expect.stringContaining("no active version") },
+      { status: "missing", detail: expect.stringContaining("not found") },
+    ]);
+    expect(read).toHaveBeenCalledWith("GenAiPromptTemplate", expect.any(Array));
+    expect(await promptTemplateResolver.resolve(conn, ["Example_Reply", "Example_Draft"])).toEqual(
+      new Set(["Example_Reply"]),
+    );
+  });
+
+  it("does not call an unreadable namespaced template missing", async () => {
+    const { conn } = templateConn([]);
+    expect(await statuses(conn, ["einstein_gpt__example"])).toMatchObject([
+      { status: "unverifiable" },
+    ]);
+  });
+
+  it("reads each name once, at most ten per call", async () => {
+    const names = Array.from({ length: 12 }, (_, index) => `Example_${index}`);
+    const { conn, read } = templateConn(
+      names.map((fullName) => ({ fullName, activeVersionIdentifier: "v1" })),
+    );
+    const verdicts = await statuses(conn, [...names, "Example_0"]);
+    expect(verdicts?.every((verdict) => verdict.status === "ok")).toBe(true);
+    expect(read.mock.calls.map(([, batch]) => batch.length)).toEqual([10, 2]);
+  });
+
+  it("returns null when the org cannot read prompt templates", async () => {
+    const read = vi.fn().mockRejectedValue(new Error("INVALID_TYPE"));
+    const conn = { metadata: { read } } as unknown as Connection;
+    expect(await statuses(conn, ["Example_Reply"])).toBeNull();
+    expect(await promptTemplateResolver.resolve(conn, ["Example_Reply"])).toBeNull();
   });
 });
 
