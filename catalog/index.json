@@ -73,7 +73,7 @@
     "entry": "extensions/sf-agentscript/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 39156
+    "srcLoc": 39157
   },
   {
     "id": "sf-apex",

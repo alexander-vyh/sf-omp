@@ -198,6 +198,45 @@ describe("publishAgent action-target preflight", () => {
     const urls = conn.request.mock.calls.map(([req]) => (req as { url: string }).url);
     expect(urls.some((url) => url.endsWith("/authoring/scripts"))).toBe(true);
   });
+
+  test("a blocked publish says why each prompt template is not usable", async () => {
+    const source = CLEAN_SOURCE.replace(
+      '    description: "Primary topic."\n',
+      [
+        '    description: "Primary topic."',
+        "    actions:",
+        "        Draft_Reply:",
+        '            description: "Never activated."',
+        '            target: "generatePromptResponse://Example_Draft"',
+        "        Gone_Reply:",
+        '            description: "Not deployed."',
+        '            target: "generatePromptResponse://Example_Gone"',
+        "",
+      ].join("\n"),
+    );
+    const { bundleDir } = await setupBundleDir(source);
+    const conn = {
+      ...fakeConnection({ publishResp: { status: 200, body: {} } }),
+      metadata: {
+        read: vi.fn(async (_type: string, names: string[]) =>
+          names.map((name) => (name === "Example_Draft" ? { fullName: name } : {})),
+        ),
+      },
+    };
+
+    const error = (await publishAgent({
+      conn: conn as never,
+      agentApiName: "My_Agent",
+      agentSource: source,
+      bundleDir,
+      localCompileChecked: true,
+    }).catch((cause: unknown) => cause)) as Error;
+
+    expect(error.name).toBe("PreflightFailureError");
+    expect(error.message).toMatch(/Example_Draft: .*no active version/);
+    expect(error.message).toMatch(/Example_Gone: .*not found/);
+    expect(conn.request).not.toHaveBeenCalled();
+  });
 });
 
 describe("publishAgent deploys AiAuthoringBundle via SDR", () => {

@@ -368,7 +368,7 @@ export async function actionPublish(
       // can drill into the per-target breakdown without re-reading prose.
       return toolError(
         msg,
-        "Run agentscript_authoring inspect/check_targets for a per-target breakdown. Then deploy the missing flows / apex classes and retry.",
+        "Run agentscript_authoring inspect/check_targets for a per-target breakdown. Then deploy, activate, or correct each target it names and retry.",
         {
           tool: "agentscript_authoring",
           params: {

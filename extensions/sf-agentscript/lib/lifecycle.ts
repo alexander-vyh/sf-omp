@@ -530,14 +530,15 @@ export async function publishAgent(opts: PublishOptions): Promise<PublishResult>
           // of missing targets so the user can deploy them, then retry.
           if (missing.length > 0) {
             const lines = [
-              `${missing.length} action target(s) missing in org — publish would fail at server validation.`,
-              "Missing:",
-              ...missing.slice(0, 10).map((m) => `  • ${m.name} → ${m.scheme}://${m.ref_name}`),
+              `Publish stopped: ${missing.length} action target(s) are missing from the org or not usable yet.`,
+              ...missing
+                .slice(0, 10)
+                .map((m) => `  • ${m.name} → ${m.scheme}://${m.ref_name}: ${m.detail}`),
             ];
             if (missing.length > 10) lines.push(`  …and ${missing.length - 10} more`);
             lines.push("");
             lines.push(
-              "Deploy the missing flows / classes (sf project deploy start -m Flow:<X> -m ApexClass:<Y>), then retry.",
+              "Fix each target as described, then retry. Deploy the ones the org does not have with `sf project deploy start -m <Type>:<Name>`.",
             );
             throw new PreflightFailureError(lines.join("\n"));
           }

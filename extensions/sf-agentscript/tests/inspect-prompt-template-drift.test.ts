@@ -98,5 +98,7 @@ describe("authoring inspect/check_targets prompt drift", () => {
     expect(JSON.stringify(result.content)).toContain(
       "content differs but active version unchanged",
     );
+    // One read by the target check and one by the drift comparison.
+    expect(mocks.read).toHaveBeenCalledTimes(2);
   });
 });
