@@ -304,18 +304,31 @@ describe("promptTemplateResolver", () => {
     getApiVersion: () => "68.0",
   } as unknown as Connection;
 
-  /** Answers like the Connect API: a template body for known names, an error code otherwise. */
-  function stubConnect(templates: Record<string, unknown>) {
+  const template = (active: boolean) => ({ fields: { IsActive: { value: active } } });
+  type Reply = object | string | Error;
+
+  /**
+   * Answers like the org: `actions` is the invocable-action list, and `byName`
+   * holds a template body, an error code, or a failure for each lookup.
+   */
+  function stubOrg(actions: string[] | Error, byName: Record<string, Reply> = {}) {
     const fetchStub = vi.fn(async (url: string) => {
-      const found = templates[decodeURIComponent(url.split("/prompt-templates/")[1] ?? "")];
-      return typeof found === "object"
-        ? Response.json(found)
-        : Response.json([{ errorCode: found ?? "TEMPLATE_NOT_FOUND" }], { status: 400 });
+      const { pathname } = new URL(url);
+      const [, name] = pathname.split("/prompt-templates/");
+      const reply: Reply =
+        name === undefined
+          ? actions instanceof Error
+            ? actions
+            : { actions: actions.map((item) => ({ name: item })) }
+          : (byName[name] ?? "TEMPLATE_NOT_FOUND");
+      if (reply instanceof Error) throw reply;
+      return typeof reply === "string"
+        ? Response.json([{ errorCode: reply }], { status: 400 })
+        : Response.json(reply);
     });
     vi.stubGlobal("fetch", fetchStub);
     return fetchStub;
   }
-  const template = (active: boolean) => ({ fields: { IsActive: { value: active } } });
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -331,9 +344,9 @@ describe("promptTemplateResolver", () => {
     return promptTemplateResolver.resolveTargets?.(conn, targets);
   }
 
-  it("separates active, inactive, and absent templates", async () => {
-    stubConnect({ Example_Reply: template(true), Example_Draft: template(false) });
-    expect(await verdicts(["Example_Reply", "Example_Draft", "Example_Gone"])).toEqual([
+  it("separates callable, inactive, and absent templates", async () => {
+    stubOrg(["Example_Reply"], { Example_Draft: template(false) });
+    expect(await verdicts(["example_reply", "Example_Draft", "Example_Gone"])).toEqual([
       { status: "ok" },
       { status: "missing", detail: expect.stringContaining("not active") },
       { status: "missing", detail: expect.stringContaining("not found") },
@@ -343,22 +356,37 @@ describe("promptTemplateResolver", () => {
     );
   });
 
-  it("does not block on an org or response it cannot read", async () => {
-    stubConnect({ Example_Reply: "FUNCTIONALITY_NOT_ENABLED" });
-    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
-    expect(await promptTemplateResolver.resolve(conn, ["Example_Reply"])).toBeNull();
-
-    stubConnect({ Example_Reply: { fields: {} } });
-    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
+  it("trusts the callable list over a failed lookup by name", async () => {
+    const request = stubOrg(["ns__Example"], { ns__Example: "TEMPLATE_NOT_FOUND" });
+    expect(await verdicts(["ns__Example"])).toEqual([{ status: "ok" }]);
+    expect(request).toHaveBeenCalledOnce();
   });
 
-  it("asks once per name", async () => {
-    const request = stubConnect({ "Odd name/1": template(true) });
-    expect(await verdicts(["Odd name/1", "Odd name/1"])).toEqual([
-      { status: "ok" },
-      { status: "ok" },
+  it.each<[string, string[] | Error, Reply]>([
+    ["the org lacks the feature", [], "FUNCTIONALITY_NOT_ENABLED"],
+    ["the lookup throws", [], new Error("socket hang up")],
+    ["the lookup has no usable body", [], {}],
+    ["the sources disagree", [], template(true)],
+    ["the list fails and the template is absent", new Error("timeout"), "TEMPLATE_NOT_FOUND"],
+    ["the list fails and the template is inactive", new Error("timeout"), template(false)],
+  ])("does not block when %s", async (_label, actions, reply) => {
+    stubOrg(actions, { Example_Reply: reply });
+    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
+    expect(await promptTemplateResolver.resolve(conn, ["Example_Reply"])).toBeNull();
+  });
+
+  it("falls back to the lookup by name when the list fails", async () => {
+    stubOrg(new Error("timeout"), { Example_Reply: template(true) });
+    expect(await verdicts(["Example_Reply"])).toEqual([{ status: "ok" }]);
+  });
+
+  it("encodes names and looks each one up once", async () => {
+    const request = stubOrg([], { "a%2Fb%3Fc": template(false) });
+    expect(await verdicts(["a/b?c", "a/b?c"])).toMatchObject([
+      { detail: expect.stringContaining("not active") },
+      { detail: expect.stringContaining("not active") },
     ]);
-    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });
 

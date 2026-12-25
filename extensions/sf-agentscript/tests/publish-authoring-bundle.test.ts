@@ -216,11 +216,14 @@ describe("publishAgent action-target preflight", () => {
       ].join("\n"),
     );
     const { bundleDir } = await setupBundleDir(source);
-    const fetchStub = vi.fn(async (url: string) =>
-      url.endsWith("/Example_Draft")
+    const fetchStub = vi.fn(async (url: string) => {
+      if (url.endsWith("/actions/custom/generatePromptResponse")) {
+        return Response.json({ actions: [] });
+      }
+      return url.endsWith("/Example_Draft")
         ? Response.json({ fields: { IsActive: { value: false } } })
-        : Response.json([{ errorCode: "TEMPLATE_NOT_FOUND" }], { status: 400 }),
-    );
+        : Response.json([{ errorCode: "TEMPLATE_NOT_FOUND" }], { status: 400 });
+    });
     vi.stubGlobal("fetch", fetchStub);
     const conn = {
       ...fakeConnection({ publishResp: { status: 200, body: {} } }),
@@ -241,7 +244,8 @@ describe("publishAgent action-target preflight", () => {
     expect(error.message).toMatch(/Example_Draft: .*not active/);
     expect(error.message).toMatch(/Example_Gone: .*not found/);
     const urls = fetchStub.mock.calls.map(([url]) => url);
-    expect(urls.filter((url) => !url.includes("/prompt-templates/"))).toEqual([]);
+    expect(urls.filter((url) => url.includes("/authoring/"))).toEqual([]);
+    expect(urls).toHaveLength(3);
     expect(conn.request).not.toHaveBeenCalled();
   });
 });

@@ -53,7 +53,7 @@ beforeEach(async () => {
     activeVersionIdentifier: "synthetic-v1",
     templateVersions: [{ versionIdentifier: "synthetic-v1", content: "Old reply." }],
   });
-  mocks.request.mockReset().mockResolvedValue({ fields: { IsActive: { value: true } } });
+  mocks.request.mockReset().mockResolvedValue({ actions: [{ name: "Example_Reply" }] });
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
