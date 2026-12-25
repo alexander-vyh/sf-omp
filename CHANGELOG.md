@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - Synced with upstream SF Pi v0.367.4 (from v0.366.1): dependency refreshes including Agent Fabric dialect 1.7.0 and a patched `websocket-driver`, isolated SF Fin smoke tests, and removal of the leftover privacy glyph. The fork already carried its own `userinfo`-denied identity fallback, which stays. Not merged: Pi 1.7/1.8 version policy and dev dependencies, the Pi-only `blockedKind` dialog option, and release and metrics automation; ADR 0158 is kept as upstream history.
 - SF Guardrail now reads OMP `eval` cells: Salesforce writes and dangerous commands started with `sh()`, `!cmd`, `subprocess`, `Bun.$` and similar get the same approval as `bash`, and a Salesforce command built at run time needs approval on production. The shell gate also sees through assignments, wrappers, `bash -c`, substitutions, multi-line scripts and legacy `sfdx` ids, and covers `sf api request rest|graphql` and `sf org assign|create` user access.
 - SF Guardrail now checks every risky command in a shell call and approves them together. It also reads commit messages, comments and `eval` cells more reliably.
+- SF Guardrail resolves the target org of a command that names none from earlier commands too, and says so in the prompt. It also sees through more launchers, such as `caffeinate`, `pnpm dlx`, `env -S` and `find -exec`.
 
 ### Full SF Pi parity in OMP
 

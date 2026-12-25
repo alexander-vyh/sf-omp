@@ -20,7 +20,7 @@ export function evaluateOrgAwareRisk(
   config: GuardrailConfig,
 ): ClassifiedDecision | undefined {
   const decisions: ClassifiedDecision[] = [];
-  for (const { source: orgCommand } of effectiveCommands(subject.command)) {
+  for (const { source: orgCommand } of effectiveCommands(subject.command, subject.targets)) {
     const org = resolveOrgContext(orgCommand, cwd, config.productionAliases);
     const decision = buildOrgAwareDecision(config, subject.command, orgCommand, org);
     if (decision) decisions.push(decision);
@@ -37,7 +37,11 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
 ): Promise<ClassifiedDecision[]> {
   const decisions: ClassifiedDecision[] = [];
   const orgs = new Map<string | undefined, OrgContext>();
-  for (const { source: orgCommand, tokens } of effectiveCommands(subject.command)) {
+  const judged = new Set<string>();
+  for (const { source: orgCommand, tokens, call } of effectiveCommands(
+    subject.command,
+    subject.targets,
+  )) {
     if (
       !config.orgAwareGate.rules.some(
         (rule) =>
@@ -54,10 +58,18 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
       orgs.get(target) ??
       (await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases));
     orgs.set(target, org);
+    // The default org and a target set earlier are often the same org.
+    const reading = `${call ?? orgCommand}\0${org.orgId ?? org.alias}`;
+    if (judged.has(reading)) continue;
+    judged.add(reading);
     // Only the first carries the whole call: copying it into each one is quadratic.
     const shown = decisions.length === 0 ? subject.command : orgCommand;
     const decision = buildOrgAwareDecision(config, shown, orgCommand, org);
-    if (decision) decisions.push(decision);
+    if (!decision) continue;
+    if (call !== undefined && call !== orgCommand) {
+      decision.reason += `\n\nThe command names no org. An earlier SF_TARGET_ORG or \`sf config set\` may point it at ${target}.`;
+    }
+    decisions.push(decision);
   }
   return decisions;
 }

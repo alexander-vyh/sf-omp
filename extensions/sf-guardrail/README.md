@@ -16,8 +16,11 @@ fail-closed behavior, session approval memory, and audit path:
   org type; unresolved targets fail closed. It covers `sf` data, deploy,
   anonymous Apex, package, agent, user-access, REST-write and GraphQL commands,
   including those behind assignments, wrappers such as `env` and `timeout`,
-  `bash -c`, substitutions, multi-line scripts, and legacy `sfdx` ids. It cannot
-  see what a script file or a command assembled from variables will run.
+  `bash -c`, substitutions, multi-line scripts, and legacy `sfdx` ids. A command
+  that names no org is judged by the default org and by any target that an earlier
+  `SF_TARGET_ORG` or `sf config set` may have put in force, including one from an
+  earlier tool call. It cannot see what a script file or a command assembled from
+  variables will run.
 - **Eval gate** reads each OMP `eval` cell and applies the command and org-aware
   rules to the commands it starts with `sh()`, `!cmd`, `subprocess`, `Bun.$` and
   similar. Each approval covers one run of the cell. A Salesforce command built at run

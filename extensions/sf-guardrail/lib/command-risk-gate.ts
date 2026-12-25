@@ -72,7 +72,9 @@ export function evaluateCommandRisk(
 
   const orgDeletes =
     outcome.matched.id === "sf-org-delete"
-      ? effectiveCommands(subject.command).filter(({ tokens }) => matches(tokens, ORG_DELETE))
+      ? effectiveCommands(subject.command, subject.targets).filter(({ tokens }) =>
+          matches(tokens, ORG_DELETE),
+        )
       : [];
   const orgCommand = orgDeletes[0]?.source ?? subject.command;
   const org =

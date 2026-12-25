@@ -130,6 +130,8 @@ export interface ShellCommandSafetySubject {
   kind: "shellCommand";
   toolName: "bash" | "eval";
   command: string;
+  /** Target orgs that earlier calls may have left in this shell. */
+  targets?: readonly string[];
 }
 
 /** Source of one OMP `eval` cell. */

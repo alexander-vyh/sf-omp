@@ -54,7 +54,12 @@
  *   /sf-guardrail audit| —                                 | decisions notification
  *   /sf-guardrail forget | —                               | clear session allow-memory
  */
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+  ToolCallEvent,
+} from "@earendil-works/pi-coding-agent";
 import {
   registerManagerDetailActions,
   type ManagerDetailAction,
@@ -84,6 +89,7 @@ import {
 } from "./lib/approval-ledger.ts";
 import { renderApprovalDetail } from "./lib/approval-detail.ts";
 import { evaluateSafety } from "./lib/safety-kernel.ts";
+import { rememberedTargets, rememberTargets } from "./lib/target-memory.ts";
 import { type GuardrailConfigSource, loadConfig } from "./lib/config.ts";
 import { confirmDecision, isOperatorAutoApproveEnabled } from "./lib/hitl.ts";
 import { readGuardrailPiSettings } from "./lib/guardrail-settings.ts";
@@ -148,15 +154,30 @@ export default function sfGuardrail(pi: ExtensionAPI) {
 
   // ─── tool_call: the main enforcement seam ─────────────────────────────────
   pi.on("tool_call", async (event, ctx) => {
+    const verdict = await judge(event, ctx);
+    const input = event.input as { command?: unknown; code?: unknown };
+    const source = event.toolName === "bash" ? input.command : input.code;
+    // Only a call that runs can redirect the ones after it.
+    if (!verdict && SHELL_TOOLS.has(event.toolName) && typeof source === "string") {
+      rememberTargets(ctx.sessionManager.getSessionId(), event.toolName, source);
+    }
+    return verdict;
+  });
+
+  async function judge(event: ToolCallEvent, ctx: ExtensionContext) {
     const { config } = getConfig();
+    const sessionId = ctx.sessionManager.getSessionId();
 
     const decision = await evaluateSafety({
       toolName: event.toolName,
       input: (event.input ?? {}) as Record<string, unknown>,
       cwd: ctx.cwd,
       config,
-      sessionId: ctx.sessionManager.getSessionId(),
+      sessionId,
       projectTrusted: ctx.isProjectTrusted(),
+      shellTargets: SHELL_TOOLS.has(event.toolName)
+        ? rememberedTargets(sessionId, event.toolName)
+        : undefined,
     });
     if (!decision) return undefined;
 
@@ -222,7 +243,7 @@ export default function sfGuardrail(pi: ExtensionAPI) {
         recordDecision(pi, decision, "block", event.toolName);
         return { block: true, reason: result.reason };
     }
-  });
+  }
 
   // ─── /sf-guardrail command ────────────────────────────────────────────────
   pi.registerCommand(COMMAND_NAME, {
@@ -307,6 +328,9 @@ async function openGuardrailInManager(
     return;
   }
 }
+
+/** Tools whose environment lasts from one call to the next. */
+const SHELL_TOOLS = new Set<string>(["bash", "eval"]);
 
 const GUARDRAIL_SUBCOMMANDS = [
   {
