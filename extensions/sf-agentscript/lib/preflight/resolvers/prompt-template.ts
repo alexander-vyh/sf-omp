@@ -53,12 +53,12 @@ async function resolveTemplates(
 
 /** Lowercased names, because Salesforce resolves them without regard to case. */
 async function readInvocableNames(conn: Connection): Promise<Set<string> | undefined> {
-  const body = await get<{ actions?: Array<{ name?: string }> }>(
+  const body = await get<{ actions?: Array<{ name?: string } | null> }>(
     conn,
     "/actions/custom/generatePromptResponse",
   );
   if (!Array.isArray(body.value?.actions)) return undefined;
-  return new Set(body.value.actions.map(({ name }) => String(name).toLowerCase()));
+  return new Set(body.value.actions.map((item) => String(item?.name).toLowerCase()));
 }
 
 async function explainUnlisted(

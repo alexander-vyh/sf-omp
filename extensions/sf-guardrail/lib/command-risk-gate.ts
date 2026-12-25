@@ -84,7 +84,7 @@ export function evaluateCommandRisk(
   // An approval for "deleting this org" must not carry other risky commands along.
   const others = outcome.action === "confirm" ? outcome.others : [];
   const deletesNamed = subject.command.match(/\borg[\s:]+delete\b/g)?.length ?? 0;
-  const alone = others.length === 0 && orgDeletes.length <= 1 && deletesNamed <= 1;
+  const alone = others.length === 0 && orgDeletes.length === 1 && deletesNamed === 1;
   const scope = safetyEnvelopeForCommand(
     outcome.matched.id,
     alone ? orgCommand : subject.command,

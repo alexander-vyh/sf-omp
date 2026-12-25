@@ -173,6 +173,8 @@ describe("commands after text that is hard to parse", () => {
     ["a quoted brace in an expansion", 'echo ${v:-"}" #x}'],
     ["a # after an escaped space", "git commit -m Fix\\ #12"],
     ["a # in a pattern", "[[ $l =~ ^(#|$) ]] || true"],
+    ["a # after a pattern group", "[[ $ref =~ ^(GH|gh)#([0-9]+)$ ]]"],
+    ["a # after a no-break space", "git commit -m msg\u00a0#123"],
     ["a # after a substitution", "echo $(date)#tag"],
     ["a # after arithmetic", "echo $((1+2))#x"],
     ["an escaped heredoc delimiter", 'git commit -m "$(cat <<\\EOF\nfix: don\'t\nEOF\n)"'],
@@ -210,6 +212,21 @@ describe("commands after text that is hard to parse", () => {
     expect(
       await evaluate(script("sf data delete record -s Account -i 001 \\\n  -o Prod")),
     ).toMatchObject({ ruleId: "sf-data-mutate-prod", orgAlias: "Prod" });
+  });
+
+  it("are seen in a heredoc script after a multi-line string", async () => {
+    for (const [before, risky, ruleId] of [
+      ['echo "multi\nline"', "rm -rf build/out", "rm-rf"],
+      ['sf data query -q "SELECT Id\nFROM Account" -o Dev', UPDATE, "sf-data-mutate-prod"],
+    ]) {
+      const command = `ssh host bash -s <<'EOF'\n${before} && ${risky}\nEOF`;
+      expect((await evaluate(command))?.ruleId, command).toBe(ruleId);
+    }
+  });
+
+  it("are found in very long malformed scripts", async () => {
+    const script = `${"echo $(date\n".repeat(40_000)}rm -rf build/out`;
+    expect((await evaluate(script))?.ruleId).toBe("rm-rf");
   });
 
   it("does not auto-allow a delete hidden behind a temp cleanup comment", async () => {
@@ -302,6 +319,11 @@ describe("session approvals", () => {
     ["a delete of another org", DROP_DEV, `cd app\nsf org delete sandbox -o OtherDev --no-prompt`],
     ["two org deletes", DROP_DEV, `${DROP_DEV} && sf org delete sandbox -o OtherDev --no-prompt`],
     ["a local delete", DROP_DEV, `${DROP_DEV} && rm -rf build/out`],
+    [
+      "only an org delete behind an unknown launcher",
+      DROP_DEV,
+      "cd app && caffeinate sf org delete sandbox -o OtherDev --no-prompt",
+    ],
     [
       "an org delete behind an unknown launcher",
       DROP_DEV,
