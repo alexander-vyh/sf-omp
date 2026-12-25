@@ -11,6 +11,8 @@ row, and Manager detail are human-only presentation.
 When SF Agent Script is enabled, it owns `.agent` diagnostics in process and SF
 LSP yields those files. Otherwise SF LSP can use its discovered Agent Script LSP
 server.
+Welcome labels the in-process provider **Agent Script (built-in)**.
+`/sf-lsp doctor` still reports standalone server discovery.
 
 ## Supported languages
 

@@ -97,7 +97,10 @@ import { subscribeSlackStatus } from "../../lib/common/slack-status/store.ts";
 import { subscribeDocsStatus } from "../../lib/common/docs-status/store.ts";
 import { subscribeTldrawStatus } from "../../lib/common/tldraw-status/store.ts";
 import { subscribeCompactionStatus } from "../../lib/common/compaction-status/store.ts";
-import { onSfLspHealthChange } from "../../lib/common/sf-lsp-health/index.ts";
+import {
+  hasAgentScriptDiagnosticsOwner,
+  onSfLspHealthChange,
+} from "../../lib/common/sf-lsp-health/index.ts";
 import { isSfPiExtensionEnabled } from "../../lib/common/sf-pi-extension-state.ts";
 import { FONT_FAMILY_NAME, isFontFamilyInstalled } from "./lib/font-status.ts";
 import { readWelcomeState, writeWelcomeState } from "./lib/state-store.ts";
@@ -326,6 +329,7 @@ export default function sfWelcome(pi: ExtensionAPI) {
       ctx.cwd,
       { doctor: startupDoctorNudge },
     );
+    data.agentScriptDiagnosticsActive = hasAgentScriptDiagnosticsOwner(pi);
     const cachedSfCli = readCachedSfCliStatus();
     if (cachedSfCli) {
       data.sfCli = cachedSfCli;
@@ -964,6 +968,7 @@ export default function sfWelcome(pi: ExtensionAPI) {
     }
 
     const data = collectSplashData(modelName, providerName, ctx.cwd, MONTHLY_BUDGET_FALLBACK);
+    data.agentScriptDiagnosticsActive = hasAgentScriptDiagnosticsOwner(pi);
     try {
       const { detectNodeCertStatus } = await import("./lib/node-cert-status.ts");
       const nodeCert = detectNodeCertStatus(ctx.cwd);
@@ -1082,7 +1087,12 @@ export default function sfWelcome(pi: ExtensionAPI) {
     const labels = [
       ["Apex", data.lspHealth?.byLanguage.apex.availability],
       ["LWC", data.lspHealth?.byLanguage.lwc.availability],
-      ["Agent Script", data.lspHealth?.byLanguage.agentscript.availability],
+      [
+        "Agent Script",
+        data.agentScriptDiagnosticsActive
+          ? "handled by SF Agent Script"
+          : data.lspHealth?.byLanguage.agentscript.availability,
+      ],
     ] as const;
     return labels
       .map(([label, availability]) => `${label}=${availability ?? "unknown"}`)

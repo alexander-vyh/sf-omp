@@ -29,6 +29,7 @@
  *   loaded this file, sees the same object. This matches the pattern
  *   used for Pi's own shared TUI singleton.
  */
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SupportedLspLanguage } from "./types.ts";
 
 export type { SupportedLspLanguage } from "./types.ts";
@@ -136,6 +137,15 @@ function fire(): void {
 // -------------------------------------------------------------------------------------------------
 // Public API
 // -------------------------------------------------------------------------------------------------
+
+/** The loaded SF Agent Script extension owns `.agent` diagnostics instead of SF LSP. */
+export function hasAgentScriptDiagnosticsOwner(pi: Pick<ExtensionAPI, "getCommands">): boolean {
+  try {
+    return pi.getCommands().some((command) => command.name === "sf-agentscript");
+  } catch {
+    return false;
+  }
+}
 
 /** Current snapshot (read-only copy). */
 export function getSfLspHealth(): SfLspHealthSnapshot {

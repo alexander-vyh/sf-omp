@@ -82,6 +82,25 @@ describe("SF Welcome LSP readiness row", () => {
     expect(stripAnsi(lines[0] ?? "")).toContain("✓ Apex · ✗ LWC · ✓ Agent Script");
   });
 
+  it.each([60, 120, 180])("shows the built-in provider in a %i-column Welcome", (width) => {
+    const lines = lspLines(
+      baseData({
+        agentScriptDiagnosticsActive: true,
+        lspHealth: health("available", "unavailable", "unavailable"),
+      }),
+      width,
+    );
+
+    expect(lines).toHaveLength(1);
+    expect(stripAnsi(lines[0] ?? "")).toContain("✓ Apex · ✗ LWC · ✓ Agent Script (built-in)");
+  });
+
+  it("shows Agent Script as unavailable if neither diagnostics provider is active", () => {
+    const line = lspLines(baseData({ lspHealth: health("available", "available", "unavailable") }));
+
+    expect(stripAnsi(line[0] ?? "")).toContain("✓ Apex · ✓ LWC · ✗ Agent Script");
+  });
+
   it("renders unknown and disabled states calmly on one line", () => {
     const unknown = lspLines(baseData());
     const disabled = lspLines(baseData({ lspEnabled: false }));
