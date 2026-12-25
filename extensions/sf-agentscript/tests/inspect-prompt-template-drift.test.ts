@@ -7,10 +7,10 @@ import { createToolTestContext } from "../../../lib/common/tests/extension-tool-
 import { registerAuthoringTool } from "../lib/authoring-tool.ts";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../lib/agent-api-auth.ts", () => ({
   connForAgentApi: vi.fn(async () => ({
-    conn: { metadata: { read: mocks.read }, request: mocks.request },
+    conn: { metadata: { read: mocks.read } },
     cache: "hit",
   })),
 }));
@@ -49,10 +49,10 @@ beforeEach(async () => {
 </GenAiPromptTemplate>`,
   );
   mocks.read.mockReset().mockResolvedValue({
+    fullName: "Example_Reply",
     activeVersionIdentifier: "synthetic-v1",
     templateVersions: [{ versionIdentifier: "synthetic-v1", content: "Old reply." }],
   });
-  mocks.request.mockReset().mockResolvedValue({ records: [{ DeveloperName: "Example_Reply" }] });
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -98,6 +98,5 @@ describe("authoring inspect/check_targets prompt drift", () => {
     expect(JSON.stringify(result.content)).toContain(
       "content differs but active version unchanged",
     );
-    expect(mocks.read).toHaveBeenCalledOnce();
   });
 });
