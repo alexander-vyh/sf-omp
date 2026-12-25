@@ -170,6 +170,17 @@ describe("commands after text that is hard to parse", () => {
     ["a comment inside a substitution", `x="$(\n# it's a comment\necho hi\n)"`],
     ["a nested quoted substitution", `x="$(echo "$(cat <<'EOF'\ndon't\nEOF\n)")"`],
     ["a # inside an expansion", "echo ${v/ #/}"],
+    ["a quoted brace in an expansion", 'echo ${v:-"}" #x}'],
+    ["a # after an escaped space", "git commit -m Fix\\ #12"],
+    ["a # in a pattern", "[[ $l =~ ^(#|$) ]] || true"],
+    ["a # after a substitution", "echo $(date)#tag"],
+    ["a # after arithmetic", "echo $((1+2))#x"],
+    ["an escaped heredoc delimiter", 'git commit -m "$(cat <<\\EOF\nfix: don\'t\nEOF\n)"'],
+    ["a heredoc delimiter with a space", `git commit -m "$(cat <<'END MSG'\ndon't\nEND MSG\n)"`],
+    ["a shift before a multi-line string", '(( f = 1 << 3 ))\necho "two\nlines"'],
+    ["a shift before a string that looks like a comment", "(( f = 1 << 3 ))\necho 'a\n#b'"],
+    ["a # inside arithmetic", "((s # ==0&&t==0))"],
+    ["a process id before a quote", "echo $$'\\'"],
     ["an escaped quote in $'…'", "git commit -m $'fix: don\\'t'"],
     ["a shift in arithmetic", "echo $((1 << 2))"],
     ["an unclosed substitution", 'echo "$(date'],
@@ -180,8 +191,25 @@ describe("commands after text that is hard to parse", () => {
     expect((await evaluate(`${prefix}\nrm -rf build/out`))?.ruleId).toBe("rm-rf");
   });
 
+  it("are found in nested subshells, which only look like arithmetic", async () => {
+    expect((await evaluate("((rm -rf build/out) && (ls))"))?.ruleId).toBe("rm-rf");
+  });
+
   it("are still checked after a comment that ends in a backslash", async () => {
     expect((await evaluate("# note \\\n  rm -rf build/out"))?.ruleId).toBe("rm-rf");
+  });
+
+  it("keep their target when an argument holds a # word", async () => {
+    const command = UPDATE.replace("Name=x", '"Name=$(echo a\\ #b)"');
+    expect(await evaluate(command)).toMatchObject({ orgAlias: "Prod" });
+  });
+
+  it("are read whole when a heredoc script continues a line", async () => {
+    const script = (body: string) => `bash <<'EOF'\n${body}\nEOF`;
+    expect((await evaluate(script("rm \\\n  -rf build/out")))?.ruleId).toBe("rm-rf");
+    expect(
+      await evaluate(script("sf data delete record -s Account -i 001 \\\n  -o Prod")),
+    ).toMatchObject({ ruleId: "sf-data-mutate-prod", orgAlias: "Prod" });
   });
 
   it("does not auto-allow a delete hidden behind a temp cleanup comment", async () => {
@@ -225,6 +253,7 @@ describe("allow rules", () => {
     for (const command of [
       'git push --force origin main "$(git status)"',
       "(git status) && git push --force origin main",
+      "git push --force origin main # git status",
     ]) {
       expect((await run(command))?.ruleId, command).toBe("git-force-push");
     }
@@ -273,6 +302,11 @@ describe("session approvals", () => {
     ["a delete of another org", DROP_DEV, `cd app\nsf org delete sandbox -o OtherDev --no-prompt`],
     ["two org deletes", DROP_DEV, `${DROP_DEV} && sf org delete sandbox -o OtherDev --no-prompt`],
     ["a local delete", DROP_DEV, `${DROP_DEV} && rm -rf build/out`],
+    [
+      "an org delete behind an unknown launcher",
+      DROP_DEV,
+      `${DROP_DEV} && caffeinate sf org delete sandbox -o OtherDev --no-prompt`,
+    ],
   ])("do not carry over to %s", async (_label, first, next) => {
     expect(await asksAfterApproving(first, next)).toBe(true);
   });
@@ -288,7 +322,28 @@ describe("session approvals", () => {
     const decision = await evaluate(`rm -rf build/out && ${UPDATE} && ${REMOVE}`);
     expect(decision).toMatchObject({ action: "confirm", orgAlias: "Prod" });
     expect(decision?.reason).toContain(REMOVE);
-    expect(decision?.reason).toContain("rm -rf");
+    expect(decision?.reason).toContain("recursive");
+    expect(decision?.approvalScope?.label).toContain("3 risky commands");
+    expect(decision?.subject).toContain("rm -rf build/out");
+  });
+
+  it("lists a second dangerous command and a second org delete", async () => {
+    expect((await evaluate("git push --force origin main && rm -rf build/out"))?.reason).toContain(
+      "recursive",
+    );
+    expect(
+      (await evaluate(`${DROP_DEV} && sf org delete sandbox -o OtherDev --no-prompt`))?.reason,
+    ).toContain("OtherDev");
+  });
+
+  it("stays small with thousands of production commands", async () => {
+    const script = Array.from({ length: 4_000 }, (_, i) =>
+      UPDATE.replace("001", String(i).padStart(18, "0")),
+    ).join("\n");
+    const decision = await evaluate(script);
+    expect(decision?.action).toBe("confirm");
+    expect(decision?.reason.length).toBeLessThan(2 * script.length);
+    expect(decision?.fingerprint.length).toBeLessThan(100);
   });
 
   it("lets a block rule win over an earlier confirmation", async () => {
@@ -305,6 +360,19 @@ describe("session approvals", () => {
       });
       expect(decision, command).toMatchObject({ action: "block", ruleId: "sf-apex-run-prod" });
     }
+  });
+
+  it("lets a dangerous-command block rule win over an earlier confirm rule", async () => {
+    const config = readBundledConfig();
+    const rule = config.commandGate.patterns.find((item) => item.id === "git-force-push");
+    if (rule) rule.behavior = "block";
+    const decision = await evaluateSafety({
+      toolName: "bash",
+      input: { command: "rm -rf build/out && git push --force origin main" },
+      cwd: "/project",
+      config,
+    });
+    expect(decision).toMatchObject({ action: "block", ruleId: "git-force-push" });
   });
 
   it("names the org a multi-line delete targets", async () => {

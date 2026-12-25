@@ -80,9 +80,9 @@ function commandGroups(command: string, depth = 0): string[][] {
   const heredocs: Heredoc[] = [];
   let current = "";
   let quote: '"' | "'" | null = null;
-  let braces = 0;
   let lost = false;
   let afterOperator = false;
+  let wordStart = true;
   let i = 0;
 
   const push = () => {
@@ -98,6 +98,7 @@ function commandGroups(command: string, depth = 0): string[][] {
       const continuation = /^\\\r?\n/.exec(source.slice(i, i + 3));
       current += continuation ? " " : ch + source[i + 1];
       i += continuation ? continuation[0].length : 2;
+      if (!continuation) wordStart = false;
       continue;
     }
 
@@ -107,16 +108,22 @@ function commandGroups(command: string, depth = 0): string[][] {
       lost ||= !substitution.closed;
       current += source.slice(i, substitution.end);
       i = substitution.end;
+      wordStart = false;
       continue;
     }
 
-    if (quote !== "'" && ch === "$" && source[i + 1] === "{") {
-      braces += 1;
-      current += "${";
-      i += 2;
+    const special = quote === "'" ? undefined : expansionEnd(source, i, quote === '"');
+    if (special) {
+      const text = source.slice(i, special);
+      if (text.includes("$(") || text.includes("`")) {
+        nested.push(...commandGroups(text.slice(2, -1), depth + 1));
+      }
+      current += text;
+      i = special;
+      wordStart = false;
       continue;
     }
-    if (quote !== "'" && ch === "}" && braces > 0) braces -= 1;
+    if (quote !== "'" && ch === "$" && source[i + 1] === "{") lost = true;
 
     if (quote) {
       current += ch;
@@ -129,6 +136,7 @@ function commandGroups(command: string, depth = 0): string[][] {
     if (ansi) {
       current += source.slice(i, ansi);
       i = ansi;
+      wordStart = false;
       continue;
     }
 
@@ -136,11 +144,22 @@ function commandGroups(command: string, depth = 0): string[][] {
       quote = ch;
       current += ch;
       i += 1;
+      wordStart = false;
       continue;
     }
 
-    if (braces === 0 && isCommentStart(source, i)) {
+    if (ch === "#" && wordStart) {
       i = lineEnd(source, i);
+      continue;
+    }
+
+    // `(( x = 1 << 3 ))` shifts; it does not open a heredoc.
+    const arithmetic =
+      ch === "(" && !current.trim() ? /^\(\([^\n;()]*\)\)/.exec(source.slice(i, i + 200)) : null;
+    if (arithmetic) {
+      current += arithmetic[0];
+      i += arithmetic[0].length;
+      wordStart = false;
       continue;
     }
 
@@ -163,9 +182,13 @@ function commandGroups(command: string, depth = 0): string[][] {
       for (const item of heredocs.splice(0)) {
         const body = readHeredoc(source, i, item, false);
         // One line at a time: prose quotes must not swallow the next command.
-        for (const line of body.lines) nested.push(...commandGroups(line, depth + 1));
+        for (const line of joinContinued(body.lines)) {
+          nested.push(...commandGroups(line, depth + 1));
+        }
+        lost ||= !body.closed;
         i = body.end;
       }
+      wordStart = true;
       continue;
     }
 
@@ -174,14 +197,20 @@ function commandGroups(command: string, depth = 0): string[][] {
       push();
       afterOperator = true;
       i += (ch === "|" || ch === "&") && source[i + 1] === ch ? 2 : 1;
+      // `(#` and `|#` are more often a pattern such as `=~ ^(#|$)` than a comment.
+      wordStart = ch !== "(" && ch !== "|";
       continue;
     }
 
     current += ch;
+    wordStart = /\s/.test(ch);
     i += 1;
   }
   push();
-  if (quote || lost) nested.push(splitAtOperators(source));
+  if (quote || lost) {
+    nested.push(splitAtOperators(source));
+    if (source.includes("\n")) nested.push(...source.split("\n").map(splitAtOperators));
+  }
   return [...groups, ...nested].filter((group) => group.length > 0);
 }
 
@@ -218,10 +247,12 @@ interface Heredoc {
 
 function heredocAt(source: string, i: number): Heredoc | undefined {
   if (source[i] !== "<" || source[i + 1] !== "<" || source[i - 1] === "<") return undefined;
-  const match = /^<<(-?)[ \t]*(["']?)([\w.-]+)\2/.exec(source.slice(i, i + 200));
-  return match
-    ? { delimiter: match[3], stripTabs: match[1] === "-", length: match[0].length }
-    : undefined;
+  const match = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|((?:\\?[^\s\\;&|<>()'"`$])+))/.exec(
+    source.slice(i, i + 200),
+  );
+  if (!match) return undefined;
+  const delimiter = match[2] ?? match[3] ?? match[4].replaceAll("\\", "");
+  return { delimiter, stripTabs: match[1] === "-", length: match[0].length };
 }
 
 /** Read a heredoc body from the start of its first line. */
@@ -256,8 +287,44 @@ function ansiQuoteEnd(source: string, i: number): number | undefined {
   return end < source.length ? end + 1 : undefined;
 }
 
-function isCommentStart(source: string, i: number): boolean {
-  return source[i] === "#" && (i === 0 || /[\s;&|()]/.test(source[i - 1]));
+/** Longer expansions are read as text, which keeps malformed input linear. */
+const MAX_EXPANSION = 2_000;
+
+/** End of a `${…}` or `$$` at `i`. Undefined when there is none or it does not close. */
+function expansionEnd(source: string, i: number, inDouble: boolean): number | undefined {
+  if (source[i] !== "$") return undefined;
+  if (source[i + 1] === "$") return i + 2;
+  if (source[i + 1] !== "{") return undefined;
+  let quote: string | null = null;
+  let depth = 1;
+  const limit = Math.min(source.length, i + MAX_EXPANSION);
+  for (let end = i + 2; end < limit; end += 1) {
+    const ch = source[end];
+    if (ch === "\\" && quote !== "'") end += 1;
+    else if (quote) quote = ch === quote ? null : quote;
+    // Inside "…" a single quote is an ordinary character.
+    else if (ch === '"' || (ch === "'" && !inDouble)) quote = ch;
+    else if (ch === "$" && source[end + 1] === "{") {
+      depth += 1;
+      end += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return end + 1;
+    }
+  }
+  return undefined;
+}
+
+/** Join lines that end in a backslash with the line they continue on. */
+function joinContinued(lines: string[]): string[] {
+  const out: string[] = [];
+  let open = false;
+  for (const line of lines) {
+    if (open) out[out.length - 1] += `\n${line}`;
+    else out.push(line);
+    open = /(?:^|[^\\])(?:\\\\)*\\$/.test(line);
+  }
+  return out;
 }
 
 function lineEnd(source: string, i: number): number {
@@ -285,13 +352,14 @@ function substitutionAt(
   const arithmetic = source[start + 2] === "(";
   const heredocs: Heredoc[] = [];
   let depth = 1;
-  let braces = 0;
+  let wordStart = true;
   let quote: string | null = null;
   let closed = true;
   let i = start + 2;
   while (i < source.length && depth > 0) {
     const ch = source[i];
     if (ch === "\\" && quote !== "'") {
+      wordStart = false;
       i += 2;
       continue;
     }
@@ -300,15 +368,17 @@ function substitutionAt(
       if (inner) {
         closed &&= inner.closed;
         i = inner.end;
+        wordStart = false;
         continue;
       }
     }
-    if (quote !== "'" && ch === "$" && source[i + 1] === "{") {
-      braces += 1;
-      i += 2;
+    const special = quote === "'" ? undefined : expansionEnd(source, i, quote === '"');
+    if (special) {
+      i = special;
+      wordStart = false;
       continue;
     }
-    if (quote !== "'" && ch === "}" && braces > 0) braces -= 1;
+    if (quote !== "'" && ch === "$" && source[i + 1] === "{") closed = false;
     if (quote) {
       if (ch === quote) quote = null;
       i += 1;
@@ -317,9 +387,10 @@ function substitutionAt(
     const ansi = ansiQuoteEnd(source, i);
     if (ansi) {
       i = ansi;
+      wordStart = false;
       continue;
     }
-    if (!arithmetic && braces === 0 && isCommentStart(source, i)) {
+    if (!arithmetic && ch === "#" && wordStart) {
       i = lineEnd(source, i);
       continue;
     }
@@ -336,11 +407,13 @@ function substitutionAt(
         closed &&= body.closed;
         i = body.end;
       }
+      wordStart = true;
       continue;
     }
     if (ch === "'" || ch === '"') quote = ch;
     else if (ch === "(") depth += 1;
     else if (ch === ")") depth -= 1;
+    wordStart = /[\s;&)]/.test(ch);
     i += 1;
   }
   const end = Math.min(i, source.length);

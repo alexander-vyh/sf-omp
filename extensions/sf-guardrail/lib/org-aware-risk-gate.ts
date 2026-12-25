@@ -29,11 +29,12 @@ export function evaluateOrgAwareRisk(
   return combineDecisions(decisions);
 }
 
+/** Every org-aware decision in the call, in the order the commands appear. */
 export async function evaluateOrgAwareRiskWithOrgLookup(
   subject: ShellCommandSafetySubject,
   cwd: string,
   config: GuardrailConfig,
-): Promise<ClassifiedDecision | undefined> {
+): Promise<ClassifiedDecision[]> {
   const decisions: ClassifiedDecision[] = [];
   const orgs = new Map<string | undefined, OrgContext>();
   for (const { source: orgCommand, tokens } of effectiveCommands(subject.command)) {
@@ -53,10 +54,12 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
       orgs.get(target) ??
       (await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases));
     orgs.set(target, org);
-    const decision = buildOrgAwareDecision(config, subject.command, orgCommand, org);
+    // Only the first carries the whole call: copying it into each one is quadratic.
+    const shown = decisions.length === 0 ? subject.command : orgCommand;
+    const decision = buildOrgAwareDecision(config, shown, orgCommand, org);
     if (decision) decisions.push(decision);
   }
-  return combineDecisions(decisions);
+  return decisions;
 }
 
 function buildOrgAwareDecision(

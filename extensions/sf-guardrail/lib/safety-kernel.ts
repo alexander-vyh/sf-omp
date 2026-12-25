@@ -70,6 +70,6 @@ async function evaluateShellCommand(
   // Only a dangerous-command confirmation leaves the org-aware rules to check.
   if (commandRisk && commandRisk.decision.action !== "confirm") return commandRisk.decision;
 
-  const orgRisk = await evaluateOrgAwareRiskWithOrgLookup(subject, input.cwd, input.config);
-  return combineDecisions([commandRisk?.decision, orgRisk].filter((item) => item !== undefined));
+  const orgRisks = await evaluateOrgAwareRiskWithOrgLookup(subject, input.cwd, input.config);
+  return combineDecisions(commandRisk ? [commandRisk.decision, ...orgRisks] : orgRisks);
 }

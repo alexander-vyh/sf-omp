@@ -7,6 +7,7 @@
  * as a unit. An approval covers one run: kernel variables and the default org
  * can change what identical source does next time.
  */
+import { leadDecision } from "./combined-decision.ts";
 import { evalCellCommands } from "./eval-cell.ts";
 import { fingerprintText } from "./fingerprint.ts";
 import { resolveOrgContextWithLookup } from "./org-context.ts";
@@ -47,7 +48,7 @@ export async function evaluateEvalCellRisk(
     });
   }
 
-  const decision = decisions.find((item) => item.action === "block") ?? decisions[0];
+  const decision = leadDecision(decisions);
   if (!decision) return undefined;
 
   const fingerprint = `eval=${fingerprintText(subject.code)}`;

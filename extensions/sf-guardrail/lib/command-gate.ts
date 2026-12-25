@@ -33,7 +33,7 @@ import type { CommandGateConfig, CommandPattern } from "./types.ts";
 
 export type CommandGateOutcome =
   | { action: "allow"; matched?: CommandPattern }
-  | { action: "confirm"; matched: CommandPattern; alsoMatched: number }
+  | { action: "confirm"; matched: CommandPattern; others: CommandPattern[] }
   | { action: "autodeny"; matched: CommandPattern };
 
 export function evaluateCommand(
@@ -49,20 +49,29 @@ export function evaluateCommand(
   ];
 
   // An allow rule skips every later gate, so it has to match a command typed at
-  // the top level. One inside a substitution or subshell does not count.
+  // the top level. One inside a substitution, subshell or comment does not count.
   const typed = tokenizeAtOperators(command);
-  const [allowed] = findMatches(command, gate.allowedPatterns, [typed], expandCommands(typed));
+  const [allowed] = findMatches(
+    command,
+    findMatches(command, gate.allowedPatterns, groups, commands),
+    [typed],
+    expandCommands(typed),
+  );
   if (allowed) return { action: "allow", matched: allowed };
 
   // Auto-deny: any match → block without prompting.
   const [autodeny] = findMatches(command, gate.autoDenyPatterns, groups, commands);
   if (autodeny) return { action: "autodeny", matched: autodeny };
 
-  // Dangerous patterns: any match → confirm.
-  const [matched, ...others] = findMatches(command, gate.patterns, groups, commands);
-  if (matched) return { action: "confirm", matched, alsoMatched: others.length };
-
-  return undefined;
+  // Dangerous patterns: any match → confirm. A block rule, then an org delete,
+  // speaks for the call, because the caller judges it by that rule.
+  const matches = findMatches(command, gate.patterns, groups, commands);
+  const matched =
+    matches.find((item) => resolveRuleBehavior(item) === "block") ??
+    matches.find((item) => item.id === "sf-org-delete") ??
+    matches[0];
+  if (!matched) return undefined;
+  return { action: "confirm", matched, others: matches.filter((item) => item !== matched) };
 }
 
 function findMatches(

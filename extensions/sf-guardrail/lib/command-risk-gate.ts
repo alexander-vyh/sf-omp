@@ -82,7 +82,9 @@ export function evaluateCommandRisk(
         ? resolveAgentBrowserOrgContext(subject.command, cwd, config.productionAliases, sessionId)
         : undefined;
   // An approval for "deleting this org" must not carry other risky commands along.
-  const alone = outcome.action === "confirm" && outcome.alsoMatched === 0 && orgDeletes.length <= 1;
+  const others = outcome.action === "confirm" ? outcome.others : [];
+  const deletesNamed = subject.command.match(/\borg[\s:]+delete\b/g)?.length ?? 0;
+  const alone = others.length === 0 && orgDeletes.length <= 1 && deletesNamed <= 1;
   const scope = safetyEnvelopeForCommand(
     outcome.matched.id,
     alone ? orgCommand : subject.command,
@@ -94,7 +96,11 @@ export function evaluateCommandRisk(
       ruleId: outcome.matched.id,
       feature: "commandGate",
       action: "confirm",
-      reason: `Dangerous command: ${outcome.matched.description ?? outcome.matched.pattern}`,
+      reason: [
+        `Dangerous command: ${outcome.matched.description ?? outcome.matched.pattern}`,
+        ...others.map((item) => `Also: ${item.description ?? item.pattern}`),
+        ...orgDeletes.slice(1).map((item) => `Also deletes an org: ${item.source}`),
+      ].join("\n"),
       promptTitle: `⚠ ${outcome.matched.description ?? outcome.matched.pattern}`,
       fingerprint: scope.fingerprint,
       subject: subject.command,

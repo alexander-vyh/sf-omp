@@ -174,6 +174,13 @@ describe("production writes started by an eval cell", () => {
     expect(both?.fingerprint).not.toBe(one?.fingerprint);
   });
 
+  it("is led by the production command, which auto-approval settings judge", async () => {
+    expect(await evaluate("py", `sh("rm -rf build/out")\nsh("${UPDATE}")`)).toMatchObject({
+      orgType: "production",
+      orgAlias: "Prod",
+    });
+  });
+
   it("lets a block rule win over an earlier confirm rule", async () => {
     const config = readBundledConfig();
     const rule = config.orgAwareGate.rules.find((item) => item.id === "sf-apex-run-prod");
