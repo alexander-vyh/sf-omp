@@ -64,7 +64,7 @@ async function collectActionTargetFindings(
         id: `target-missing-${target.name}`,
         severity: "blocker",
         category: "org",
-        message: `Action target missing in org: ${target.name} → ${target.target}`,
+        message: `Action target missing or not usable in org: ${target.name} → ${target.target}`,
         evidence: target.detail ? [target.detail] : undefined,
       });
     } else if (target.status === "unverifiable") {

@@ -8,7 +8,7 @@
  * field.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Connection } from "@salesforce/core";
 
 import { agentforceResolver } from "../../lib/preflight/resolvers/agentforce.ts";
@@ -298,18 +298,43 @@ describe("externalServiceResolver", () => {
 });
 
 describe("promptTemplateResolver", () => {
-  const ACTIVE = { fullName: "Example_Reply", activeVersionIdentifier: "v1" };
-  const DRAFT = { fullName: "Example_Draft" };
+  const conn = {
+    accessToken: "TOKEN",
+    instanceUrl: "https://example.my.salesforce.com",
+    getApiVersion: () => "68.0",
+  } as unknown as Connection;
 
-  // Like the org, answers an unknown name with an empty object.
-  function templateConn(rows: Array<{ fullName: string }>) {
-    const read = vi.fn(async (_type: string, names: string[]) =>
-      names.map((name) => rows.find((row) => row.fullName === name) ?? {}),
-    );
-    return { conn: { metadata: { read } } as unknown as Connection, read };
+  const template = (active: boolean) => ({ fields: { IsActive: { value: active } } });
+  type Reply = object | string | Error;
+
+  /**
+   * Answers like the org: `actions` is the invocable-action list, and `byName`
+   * holds a template body, an error code, or a failure for each lookup.
+   */
+  function stubOrg(actions: string[] | Error, byName: Record<string, Reply> = {}) {
+    const fetchStub = vi.fn(async (url: string) => {
+      const { pathname } = new URL(url);
+      const [, name] = pathname.split("/prompt-templates/");
+      const reply: Reply =
+        name === undefined
+          ? actions instanceof Error
+            ? actions
+            : { actions: actions.map((item) => ({ name: item })) }
+          : (byName[name] ?? "TEMPLATE_NOT_FOUND");
+      if (reply instanceof Error) throw reply;
+      return typeof reply === "string"
+        ? Response.json([{ errorCode: reply }], { status: 400 })
+        : Response.json(reply);
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    return fetchStub;
   }
 
-  async function statuses(conn: Connection, names: string[]) {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function verdicts(names: string[]) {
     const targets = names.map((name) => ({
       name,
       target: `generatePromptResponse://${name}`,
@@ -319,41 +344,49 @@ describe("promptTemplateResolver", () => {
     return promptTemplateResolver.resolveTargets?.(conn, targets);
   }
 
-  it("separates active, never-activated, and absent templates", async () => {
-    const { conn, read } = templateConn([ACTIVE, DRAFT]);
-    expect(await statuses(conn, ["Example_Reply", "Example_Draft", "Example_Gone"])).toEqual([
+  it("separates callable, inactive, and absent templates", async () => {
+    stubOrg(["Example_Reply"], { Example_Draft: template(false) });
+    expect(await verdicts(["example_reply", "Example_Draft", "Example_Gone"])).toEqual([
       { status: "ok" },
-      { status: "missing", detail: expect.stringContaining("no active version") },
+      { status: "missing", detail: expect.stringContaining("not active") },
       { status: "missing", detail: expect.stringContaining("not found") },
     ]);
-    expect(read).toHaveBeenCalledWith("GenAiPromptTemplate", expect.any(Array));
     expect(await promptTemplateResolver.resolve(conn, ["Example_Reply", "Example_Draft"])).toEqual(
       new Set(["Example_Reply"]),
     );
   });
 
-  it("does not call an unreadable namespaced template missing", async () => {
-    const { conn } = templateConn([]);
-    expect(await statuses(conn, ["einstein_gpt__example"])).toMatchObject([
-      { status: "unverifiable" },
-    ]);
+  it("trusts the callable list over a failed lookup by name", async () => {
+    const request = stubOrg(["ns__Example"], { ns__Example: "TEMPLATE_NOT_FOUND" });
+    expect(await verdicts(["ns__Example"])).toEqual([{ status: "ok" }]);
+    expect(request).toHaveBeenCalledOnce();
   });
 
-  it("reads each name once, at most ten per call", async () => {
-    const names = Array.from({ length: 12 }, (_, index) => `Example_${index}`);
-    const { conn, read } = templateConn(
-      names.map((fullName) => ({ fullName, activeVersionIdentifier: "v1" })),
-    );
-    const verdicts = await statuses(conn, [...names, "Example_0"]);
-    expect(verdicts?.every((verdict) => verdict.status === "ok")).toBe(true);
-    expect(read.mock.calls.map(([, batch]) => batch.length)).toEqual([10, 2]);
-  });
-
-  it("returns null when the org cannot read prompt templates", async () => {
-    const read = vi.fn().mockRejectedValue(new Error("INVALID_TYPE"));
-    const conn = { metadata: { read } } as unknown as Connection;
-    expect(await statuses(conn, ["Example_Reply"])).toBeNull();
+  it.each<[string, string[] | Error, Reply]>([
+    ["the org lacks the feature", [], "FUNCTIONALITY_NOT_ENABLED"],
+    ["the lookup throws", [], new Error("socket hang up")],
+    ["the lookup has no usable body", [], {}],
+    ["the sources disagree", [], template(true)],
+    ["the list fails and the template is absent", new Error("timeout"), "TEMPLATE_NOT_FOUND"],
+    ["the list fails and the template is inactive", new Error("timeout"), template(false)],
+  ])("does not block when %s", async (_label, actions, reply) => {
+    stubOrg(actions, { Example_Reply: reply });
+    expect(await verdicts(["Example_Reply"])).toMatchObject([{ status: "unverifiable" }]);
     expect(await promptTemplateResolver.resolve(conn, ["Example_Reply"])).toBeNull();
+  });
+
+  it("falls back to the lookup by name when the list fails", async () => {
+    stubOrg(new Error("timeout"), { Example_Reply: template(true) });
+    expect(await verdicts(["Example_Reply"])).toEqual([{ status: "ok" }]);
+  });
+
+  it("encodes names and looks each one up once", async () => {
+    const request = stubOrg([], { "a%2Fb%3Fc": template(false) });
+    expect(await verdicts(["a/b?c", "a/b?c"])).toMatchObject([
+      { detail: expect.stringContaining("not active") },
+      { detail: expect.stringContaining("not active") },
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });
 

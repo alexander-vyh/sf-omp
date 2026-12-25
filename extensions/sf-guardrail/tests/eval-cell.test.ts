@@ -174,6 +174,13 @@ describe("production writes started by an eval cell", () => {
     expect(both?.fingerprint).not.toBe(one?.fingerprint);
   });
 
+  it("is led by the production command, which auto-approval settings judge", async () => {
+    expect(await evaluate("py", `sh("rm -rf build/out")\nsh("${UPDATE}")`)).toMatchObject({
+      orgType: "production",
+      orgAlias: "Prod",
+    });
+  });
+
   it("lets a block rule win over an earlier confirm rule", async () => {
     const config = readBundledConfig();
     const rule = config.orgAwareGate.rules.find((item) => item.id === "sf-apex-run-prod");
@@ -210,5 +217,26 @@ describe("eval cells that stay prompt-free", () => {
     ],
   ])("%s: %s", async (language, _label, code) => {
     expect(await evaluate(language, code)).toBeUndefined();
+  });
+});
+
+describe("eval cells the lexer misreads", () => {
+  it.each<["py" | "js", string]>([
+    ["py", "rows = [1, 2}"],
+    ["py", 'x = {"out": run("a", "b"}'],
+    ["js", 'const o = { args: ["a", "b" };'],
+    ["js", "const y = { a: [n++ / 2, 1], b: 3 / 4 };"],
+    ["js", "if (ok) { run(a, b++ / 2); c = d / 2 }"],
+  ])("returns instead of looping: %s %s", async (language, code) => {
+    expect(await evaluate(language, code)).toBeUndefined();
+  });
+
+  it("still finds a write after a mismatched bracket", async () => {
+    expect((await evaluate("py", `rows = [1, 2}\nsh("${UPDATE}")`))?.ruleId).toBe(
+      "sf-data-mutate-prod",
+    );
+    expect(
+      (await evaluate("js", `const y = [n++ / 2, 1]; await sh("${UPDATE}"); 3 / 4`))?.ruleId,
+    ).toBe("sf-data-mutate-prod");
   });
 });

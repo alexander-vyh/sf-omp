@@ -14,7 +14,13 @@
  * short-circuits to block (no prompt); everything else requires user
  * confirmation.
  */
-import { basename, type TokenizedCommand, tokenizeSimpleCommands } from "./bash-ast.ts";
+import {
+  basename,
+  type TokenizedCommand,
+  tokenizeAtOperators,
+  tokenizeCommandGroups,
+  tokenizeSimpleCommands,
+} from "./bash-ast.ts";
 import {
   COMMAND_WRAPPERS,
   commandIndexAfterOptions,
@@ -27,7 +33,7 @@ import type { CommandGateConfig, CommandPattern } from "./types.ts";
 
 export type CommandGateOutcome =
   | { action: "allow"; matched?: CommandPattern }
-  | { action: "confirm"; matched: CommandPattern }
+  | { action: "confirm"; matched: CommandPattern; others: CommandPattern[] }
   | { action: "autodeny"; matched: CommandPattern };
 
 export function evaluateCommand(
@@ -36,65 +42,55 @@ export function evaluateCommand(
 ): CommandGateOutcome | undefined {
   if (!command || command.trim().length === 0) return undefined;
 
-  const simpleCommands = tokenizeSimpleCommands(command);
+  const groups = tokenizeCommandGroups(command);
   const commands = [
-    ...expandCommands(simpleCommands.map((item) => item.tokens)),
+    ...expandCommands(groups.flat()),
     ...effectiveCommands(command).map((item) => item.tokens),
   ];
-  const headAndArgs = commands.flatMap((tokens) => [tokens.head, ...tokens.args]);
 
-  // Allowed patterns: any match → no gate.
-  const allowed = findMatch(
+  // An allow rule skips every later gate, so it has to match a command typed at
+  // the top level. One inside a substitution, subshell or comment does not count.
+  const typed = tokenizeAtOperators(command);
+  const [allowed] = findMatches(
     command,
-    gate.allowedPatterns,
-    simpleCommands.map((item) => item.tokens),
-    commands,
-    headAndArgs,
+    findMatches(command, gate.allowedPatterns, groups, commands),
+    [typed],
+    expandCommands(typed),
   );
   if (allowed) return { action: "allow", matched: allowed };
 
   // Auto-deny: any match → block without prompting.
-  const autodeny = findMatch(
-    command,
-    gate.autoDenyPatterns,
-    simpleCommands.map((item) => item.tokens),
-    commands,
-    headAndArgs,
-  );
+  const [autodeny] = findMatches(command, gate.autoDenyPatterns, groups, commands);
   if (autodeny) return { action: "autodeny", matched: autodeny };
 
-  // Dangerous patterns: any match → confirm.
-  const matched = findMatch(
-    command,
-    gate.patterns,
-    simpleCommands.map((item) => item.tokens),
-    commands,
-    headAndArgs,
-  );
-  if (matched) return { action: "confirm", matched };
-
-  return undefined;
+  // Dangerous patterns: any match → confirm. A block rule, then an org delete,
+  // speaks for the call, because the caller judges it by that rule.
+  const matches = findMatches(command, gate.patterns, groups, commands);
+  const matched =
+    matches.find((item) => resolveRuleBehavior(item) === "block") ??
+    matches.find((item) => item.id === "sf-org-delete") ??
+    matches[0];
+  if (!matched) return undefined;
+  return { action: "confirm", matched, others: matches.filter((item) => item !== matched) };
 }
 
-function findMatch(
+function findMatches(
   command: string,
   patterns: CommandPattern[],
-  simpleCommands: TokenizedCommand[],
+  groups: TokenizedCommand[][],
   commands: TokenizedCommand[],
-  headAndArgs: string[],
-): CommandPattern | undefined {
-  if (patterns.length === 0) return undefined;
-
-  for (const p of patterns) {
-    if (resolveRuleBehavior(p) === "off") continue;
-    if (patternMatches(command, simpleCommands, commands, headAndArgs, p.pattern)) return p;
-  }
-  return undefined;
+): CommandPattern[] {
+  const tokens = commands.flatMap((item) => [item.head, ...item.args]);
+  return patterns.filter(
+    (item) =>
+      resolveRuleBehavior(item) !== "off" &&
+      patternMatches(command, groups, commands, tokens, item.pattern),
+  );
 }
 
 function patternMatches(
   command: string,
-  simpleCommands: TokenizedCommand[],
+  groups: TokenizedCommand[][],
   commands: TokenizedCommand[],
   tokens: string[],
   pattern: string,
@@ -111,10 +107,10 @@ function patternMatches(
     return tokens.some((token) => token === "mkfs" || token.startsWith("mkfs."));
   }
   if (trimmed === "remote-script-to-shell") {
-    return hasPipeToShell(simpleCommands, new Set(["curl", "wget"]));
+    return groups.some((group) => hasPipeToShell(group, new Set(["curl", "wget"])));
   }
   if (trimmed === "base64-decode-to-shell") {
-    return hasBase64DecodeToShell(simpleCommands);
+    return groups.some(hasBase64DecodeToShell);
   }
   if (trimmed === "pi-auth-credential-output") {
     return hasPiCredentialOutput(commands);

@@ -2,83 +2,102 @@
 /**
  * Resolver for `generatePromptResponse://X` — Prompt Template invocation.
  *
- * Reads `GenAiPromptTemplate` through the Metadata API, the only API that
- * exposes it. The queryable `Prompt` sObject is unrelated in-app guidance.
+ * The org's invocable-action list says which templates an action can call. A
+ * template it does not list is looked up by name for the reason, and is reported
+ * missing only when that lookup agrees: either source alone can be wrong about a
+ * template the org runs, and a missing target blocks a publish.
+ *
+ * The queryable `Prompt` sObject is unrelated in-app guidance.
  */
 
 import type { Connection } from "@salesforce/core";
-import { boundedPromise } from "../../bounded-salesforce-transport.ts";
+import { boundedRestRequest } from "../../bounded-salesforce-transport.ts";
 import type { ActionTarget, TargetResolution, TargetResolver } from "../types.ts";
-
-/** `readMetadata()` accepts at most ten names per call. */
-const MAX_NAMES_PER_READ = 10;
-
-interface PromptTemplateRow {
-  fullName?: string;
-  activeVersionIdentifier?: string;
-}
 
 export const promptTemplateResolver: TargetResolver = {
   schemes: ["generatePromptResponse"],
   metadataLabel: "Prompt Template",
   async resolve(conn: Connection, names: readonly string[]) {
-    const rows = await readPromptTemplates(conn, names);
-    if (!rows) return null;
-    return new Set(
-      [...rows].filter(([, row]) => row.activeVersionIdentifier).map(([name]) => name),
-    );
+    const verdicts = await resolveTemplates(conn, names);
+    if ([...verdicts.values()].some(({ status }) => status === "unverifiable")) return null;
+    return new Set(names.filter((name) => verdicts.get(name)?.status === "ok"));
   },
   async resolveTargets(conn: Connection, targets: readonly ActionTarget[]) {
-    const rows = await readPromptTemplates(
+    const verdicts = await resolveTemplates(
       conn,
       targets.map((target) => target.ref_name),
     );
-    if (!rows) return null;
-    return targets.map(({ ref_name: name }): TargetResolution => {
-      const row = rows.get(name);
-      if (row?.activeVersionIdentifier) return { status: "ok" };
-      if (row) {
-        return {
-          status: "missing",
-          detail: `Prompt Template '${name}' exists but has no active version. Activate a version in Prompt Builder.`,
-        };
-      }
-      // Salesforce-provided templates such as `einstein_gpt__…` read back empty too.
-      if (name.includes("__")) {
-        return {
-          status: "unverifiable",
-          detail: `Prompt Template '${name}' has a namespace, and the Metadata API did not return it; cannot confirm it exists.`,
-        };
-      }
-      return { status: "missing", detail: `Prompt Template '${name}' not found in the org.` };
-    });
+    return targets.map(({ ref_name: name }) => verdicts.get(name) ?? unconfirmed(name));
   },
   fixHint(name) {
     return `sf project deploy start -m GenAiPromptTemplate:${name}`;
   },
 };
 
-/** Templates the org returned, by name, or null when the org could not be read. */
-async function readPromptTemplates(
+async function resolveTemplates(
   conn: Connection,
   names: readonly string[],
-): Promise<Map<string, PromptTemplateRow> | null> {
-  const metadata = conn.metadata as unknown as {
-    read(type: string, names: string[]): Promise<PromptTemplateRow | PromptTemplateRow[]>;
-  };
+): Promise<Map<string, TargetResolution>> {
   const unique = [...new Set(names)];
-  const rows = new Map<string, PromptTemplateRow>();
-  try {
-    for (let start = 0; start < unique.length; start += MAX_NAMES_PER_READ) {
-      const result = await boundedPromise(
-        metadata.read("GenAiPromptTemplate", unique.slice(start, start + MAX_NAMES_PER_READ)),
-        "GenAiPromptTemplate metadata read",
-      );
-      // A name the org does not have comes back as an empty object.
-      for (const row of [result].flat()) if (row?.fullName) rows.set(row.fullName, row);
-    }
-  } catch {
-    return null;
+  if (unique.length === 0) return new Map();
+  const invocable = await readInvocableNames(conn);
+  const verdicts = await Promise.all(
+    unique.map((name): TargetResolution | Promise<TargetResolution> =>
+      invocable?.has(name.toLowerCase())
+        ? { status: "ok" }
+        : explainUnlisted(conn, name, invocable !== undefined),
+    ),
+  );
+  return new Map(unique.map((name, index) => [name, verdicts[index]]));
+}
+
+/** Lowercased names, because Salesforce resolves them without regard to case. */
+async function readInvocableNames(conn: Connection): Promise<Set<string> | undefined> {
+  const body = await get<{ actions?: Array<{ name?: string } | null> }>(
+    conn,
+    "/actions/custom/generatePromptResponse",
+  );
+  if (!Array.isArray(body.value?.actions)) return undefined;
+  return new Set(body.value.actions.map((item) => String(item?.name).toLowerCase()));
+}
+
+async function explainUnlisted(
+  conn: Connection,
+  name: string,
+  listRead: boolean,
+): Promise<TargetResolution> {
+  const body = await get<{ fields?: { IsActive?: { value?: unknown } } }>(
+    conn,
+    `/einstein/prompt-templates/${encodeURIComponent(name)}`,
+  );
+  const active = body.value?.fields?.IsActive?.value;
+  if (active === true && !listRead) return { status: "ok" };
+  if (active === false && listRead) {
+    return {
+      status: "missing",
+      detail: `Prompt Template '${name}' exists but is not active. Activate a version in Prompt Builder.`,
+    };
   }
-  return rows;
+  if (body.errorCode === "TEMPLATE_NOT_FOUND" && listRead) {
+    return { status: "missing", detail: `Prompt Template '${name}' not found in the org.` };
+  }
+  return unconfirmed(name);
+}
+
+function unconfirmed(name: string): TargetResolution {
+  return {
+    status: "unverifiable",
+    detail: `Salesforce did not confirm whether Prompt Template '${name}' can be called.`,
+  };
+}
+
+async function get<T>(conn: Connection, path: string): Promise<{ value?: T; errorCode?: string }> {
+  try {
+    const response = await boundedRestRequest<T>(conn, path, "GET");
+    if (response.ok === true) return { value: response.body };
+    const [error] = [response.body].flat() as Array<{ errorCode?: string } | undefined>;
+    return { errorCode: error?.errorCode };
+  } catch {
+    return {};
+  }
 }

@@ -73,7 +73,7 @@
     "entry": "extensions/sf-agentscript/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 39157
+    "srcLoc": 39174
   },
   {
     "id": "sf-apex",
@@ -760,7 +760,7 @@
     "entry": "extensions/sf-guardrail/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 7785
+    "srcLoc": 8150
   },
   {
     "id": "sf-integrate",

@@ -128,7 +128,7 @@ describe("evaluateOrgAwareRisk", () => {
     mockedEnv = env("DevInt", "sandbox");
     lookupOrg("Scratch", "scratch");
 
-    const decision = await evaluateOrgAwareRiskWithOrgLookup(
+    const [decision] = await evaluateOrgAwareRiskWithOrgLookup(
       { kind: "shellCommand", toolName: "bash", command: "sf project deploy start -o Scratch" },
       "/project",
       readBundledConfig(),
@@ -141,7 +141,7 @@ describe("evaluateOrgAwareRisk", () => {
     mockedDefaultTargetOrg = "Scratch";
     lookupOrg("Scratch", "scratch");
 
-    const decision = await evaluateOrgAwareRiskWithOrgLookup(
+    const [decision] = await evaluateOrgAwareRiskWithOrgLookup(
       { kind: "shellCommand", toolName: "bash", command: "sf project deploy start" },
       "/project",
       readBundledConfig(),
@@ -153,7 +153,7 @@ describe("evaluateOrgAwareRisk", () => {
     mockedEnv = env("OldDefault", "sandbox");
     mockedDefaultTargetOrg = "Example-Prod";
     lookupOrg("Example-Prod", "production");
-    const decision = await evaluateOrgAwareRiskWithOrgLookup(
+    const [decision] = await evaluateOrgAwareRiskWithOrgLookup(
       { kind: "shellCommand", toolName: "bash", command: "sf project deploy start" },
       "/workspace",
       readBundledConfig(),
