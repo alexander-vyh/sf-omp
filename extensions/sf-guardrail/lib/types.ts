@@ -64,11 +64,14 @@ export interface CommandGateConfig {
  *   - `flagIn` requires the named flag to be present with one of the listed
  *     values. `--method DELETE` matches, `--method=DELETE` matches,
  *     `--method GET` does not. Omit to ignore flag matching.
+ *   - `anyFlag` requires at least one entry to match: any of `names` present
+ *     with one of `values`, or with any value when `values` is omitted.
  */
 export interface ShellAstMatch {
   cmd: string;
   subCmd?: (string | string[])[];
   flagIn?: Record<string, string[]>;
+  anyFlag?: { names: string[]; values?: string[] }[];
 }
 
 export type OrgAwareMatch =
@@ -114,7 +117,8 @@ export interface GuardrailConfig {
 
 // ─── Safety subject model ───────────────────────────────────────────────────────
 
-export type SafetySubject = FileSafetySubject | ShellCommandSafetySubject | NativeToolSafetySubject;
+export type SafetySubject =
+  FileSafetySubject | ShellCommandSafetySubject | EvalCellSafetySubject | NativeToolSafetySubject;
 
 export interface FileSafetySubject {
   kind: "file";
@@ -124,8 +128,16 @@ export interface FileSafetySubject {
 
 export interface ShellCommandSafetySubject {
   kind: "shellCommand";
-  toolName: "bash";
+  toolName: "bash" | "eval";
   command: string;
+}
+
+/** Source of one OMP `eval` cell. */
+export interface EvalCellSafetySubject {
+  kind: "evalCell";
+  toolName: "eval";
+  language: string;
+  code: string;
 }
 
 export interface NativeToolSafetySubject {

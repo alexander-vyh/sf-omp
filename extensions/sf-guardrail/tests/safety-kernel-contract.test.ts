@@ -607,14 +607,15 @@ describe("Safety Kernel — orgAwareGate (Tier 2)", () => {
     expect(decision?.ruleId).toBe("sf-data-mutate-prod");
   });
 
-  it("confirms sf org api DELETE on production", async () => {
+  it("confirms sf api request rest DELETE on production", async () => {
     mockedEnv = env("Prod", "production");
     lookupOrg("Prod", "production");
     const config = readBundledConfig();
     const decision = await evaluateSafety({
       toolName: "bash",
       input: {
-        command: "sf org api /services/data/v66.0/sobjects/Account/001x --method DELETE -o Prod",
+        command:
+          "sf api request rest /services/data/v66.0/sobjects/Account/001x --method DELETE -o Prod",
       },
       cwd: "/project",
       config,
@@ -622,13 +623,13 @@ describe("Safety Kernel — orgAwareGate (Tier 2)", () => {
     expect(decision?.ruleId).toBe("sf-org-api-destructive-prod");
   });
 
-  it("does NOT fire for sf org api GET", async () => {
+  it("does NOT fire for sf api request rest GET", async () => {
     mockedEnv = env("Prod", "production");
     lookupOrg("Prod", "production");
     const config = readBundledConfig();
     const decision = await evaluateSafety({
       toolName: "bash",
-      input: { command: "sf org api /services/data/v66.0/query --method GET -o Prod" },
+      input: { command: "sf api request rest /services/data/v66.0/query --method GET -o Prod" },
       cwd: "/project",
       config,
     });

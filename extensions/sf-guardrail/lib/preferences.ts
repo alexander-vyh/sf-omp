@@ -366,7 +366,7 @@ function orgAwareRuleLabel(rule: OrgAwareRule): string {
     case "sf-data-mutate-prod":
       return "Production data mutation";
     case "sf-org-api-destructive-prod":
-      return "Production destructive REST";
+      return "Production REST writes";
     default:
       return rule.description ?? rule.id;
   }
@@ -384,7 +384,7 @@ function orgAwareRuleDescription(rule: OrgAwareRule): string {
     case "sf-data-mutate-prod":
       return "Warns before sf data delete/update/upsert/import targets production.";
     case "sf-org-api-destructive-prod":
-      return "Warns before DELETE/PATCH/PUT REST calls target production.";
+      return "Warns before POST/PUT/PATCH/DELETE or file-defined REST calls target production.";
     default:
       return `Choose behavior for org-aware rule ${rule.id}.`;
   }
@@ -404,7 +404,11 @@ function orgAwareRuleExample(rule: OrgAwareRule): string {
     case "sf-data-mutate-prod":
       return "sf data update record -s Account -o Prod";
     case "sf-org-api-destructive-prod":
-      return "sf org api /services/data/v67.0/sobjects/Account/001... --method DELETE -o Prod";
+      return "sf api request rest sobjects/Account/001... -X DELETE -o Prod";
+    case "sf-api-graphql-prod":
+      return "sf api request graphql --body mutation.graphql -o Prod";
+    case "sf-org-access-prod":
+      return "sf org assign permset --name Example -o Prod";
     default:
       return rule.id;
   }
@@ -419,7 +423,7 @@ function orgAwareRuleWhy(rule: OrgAwareRule): string {
     case "sf-data-mutate-prod":
       return "Production data mutations should be deliberate and scoped.";
     case "sf-org-api-destructive-prod":
-      return "Destructive REST methods can change or delete production records/configuration.";
+      return "REST write methods can change or delete production records/configuration.";
     default:
       return "Unknown or production-sensitive org operations fail closed and should be reviewed.";
   }

@@ -11,11 +11,12 @@
  * persistence side effects belong here.
  */
 import { evaluateCommandRiskWithOrgLookup } from "./command-risk-gate.ts";
+import { evaluateEvalCellRisk } from "./eval-cell-risk-gate.ts";
 import { evaluateFilePolicy } from "./file-policy-gate.ts";
 import { evaluateOrgAwareRiskWithOrgLookup } from "./org-aware-risk-gate.ts";
 import { evaluateNativeToolRiskWithOrgLookup } from "./native-tool-risk-gate.ts";
 import { normalizeSafetySubject } from "./safety-subject.ts";
-import type { ClassifiedDecision, GuardrailConfig } from "./types.ts";
+import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
 
 export interface SafetyKernelInput {
   toolName: string;
@@ -45,6 +46,19 @@ export async function evaluateSafety(
     return evaluateNativeToolRiskWithOrgLookup(subject, input.cwd, input.config);
   }
 
+  if (subject.kind === "evalCell") {
+    return evaluateEvalCellRisk(subject, input.cwd, input.config, (command) =>
+      evaluateShellCommand({ kind: "shellCommand", toolName: "eval", command }, input),
+    );
+  }
+
+  return evaluateShellCommand(subject, input);
+}
+
+async function evaluateShellCommand(
+  subject: ShellCommandSafetySubject,
+  input: SafetyKernelInput,
+): Promise<GuardrailDecision | undefined> {
   const commandRisk = await evaluateCommandRiskWithOrgLookup(
     subject,
     input.cwd,

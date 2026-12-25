@@ -5,7 +5,8 @@
  * Evaluates shell Safety Subjects against org-aware rules after the command
  * risk gate has had a chance to block, allow, or short-circuit.
  */
-import { matches, tokenize, splitSimpleCommands } from "./bash-ast.ts";
+import { matches } from "./bash-ast.ts";
+import { effectiveCommands } from "./command-wrappers.ts";
 import { evaluateOrgAware } from "./org-aware-gate.ts";
 import { resolveOrgContext, resolveOrgContextWithLookup, type OrgContext } from "./org-context.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
@@ -17,7 +18,7 @@ export function evaluateOrgAwareRisk(
   cwd: string,
   config: GuardrailConfig,
 ): ClassifiedDecision | undefined {
-  for (const orgCommand of splitSimpleCommands(subject.command)) {
+  for (const { source: orgCommand } of effectiveCommands(subject.command)) {
     const org = resolveOrgContext(orgCommand, cwd, config.productionAliases);
     const decision = buildOrgAwareDecision(config, subject.command, orgCommand, org);
     if (decision) return decision;
@@ -31,10 +32,8 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
   cwd: string,
   config: GuardrailConfig,
 ): Promise<ClassifiedDecision | undefined> {
-  for (const orgCommand of splitSimpleCommands(subject.command)) {
-    const tokens = tokenize(orgCommand);
+  for (const { source: orgCommand, tokens } of effectiveCommands(subject.command)) {
     if (
-      !tokens ||
       !config.orgAwareGate.rules.some(
         (rule) =>
           rule.match.tool === "bash" &&

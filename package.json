@@ -146,7 +146,7 @@
     "parity:omp": "bun scripts/omp-parity.ts"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.4",
     "@earendil-works/pi-ai": "1.5.2",
     "@earendil-works/pi-coding-agent": "1.5.2",
@@ -156,34 +156,34 @@
     "@oh-my-pi/pi-coding-agent": "19.3.0",
     "@oh-my-pi/pi-tui": "19.3.0",
     "@oh-my-pi/pi-utils": "19.3.0",
-    "@sf-agentscript/agentfabric-dialect": "1.5.16",
-    "@types/node": "^26.6.6",
+    "@sf-agentscript/agentfabric-dialect": "1.7.0",
+    "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-istanbul": "5.1.0",
+    "@vitest/coverage-istanbul": "5.1.2",
     "bun": "1.4.4",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.1",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "string-argv": "^0.4.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0",
+    "typescript-eslint": "^8.74.0",
     "vite": "^8.3.8",
     "vitepress": "2.0.0-alpha.21",
-    "vitest": "5.1.0",
-    "vscode-languageserver-protocol": "^3.18.6"
+    "vitest": "5.1.2",
+    "vscode-languageserver-protocol": "^3.18.7"
   },
   "dependencies": {
-    "@dagrejs/dagre": "3.1.3",
-    "@lwc/compiler": "^9.6.0",
+    "@dagrejs/dagre": "3.1.4",
+    "@lwc/compiler": "^9.6.1",
     "@lwc/template-compiler": "^9.6.0",
     "@salesforce-ux/design-system": "2.264.3",
-    "@salesforce/apex-node": "^9.1.16",
+    "@salesforce/apex-node": "^9.1.19",
     "@salesforce/core": "^9.6.0",
     "@salesforce/kit": "^4.0.10",
     "@salesforce/soql-common": "^2.0.0",
-    "@salesforce/source-deploy-retrieve": "^13.13.0",
+    "@salesforce/source-deploy-retrieve": "^13.14.1",
     "@sf-agentscript/agentforce": "2.16.5",
     "@sf-agentscript/language": "3.15.1",
     "@sf-agentscript/lsp": "2.11.26",
@@ -205,7 +205,8 @@
     "semver": "Override the Pi compatibility dependency's exact semver 7.8.5 pin to clear GHSA-rfgr-cjwv-66j6. Remove once Pi pins a patched release. Other consumers already allow patched versions on their respective major lines.",
     "undici": "Override the Pi compatibility dependency's exact undici 8.12.3 pin so the whole tree resolves one patched release: 8.12.4 and 8.14.1 fix advisories including GHSA-mqg3-3v4r-cm32, GHSA-5p8q-mfqp-v63m, and GHSA-fgj4-8x8v-fqhm. Also reaches production through @salesforce/core -> @jsforce/jsforce-node, whose range (^8.11.0) admits the patched release. Remove once Pi pins 8.14.1+.",
     "basic-ftp": "Force basic-ftp 6.2.1+ to clear GHSA-c475-qrg2-pj4r (quadratic-time CPU denial of service in Unix directory-list parsing). Reaches sf-pi through @salesforce/source-deploy-retrieve -> proxy-agent -> pac-proxy-agent -> get-uri; remove once get-uri requires a patched release.",
-    "typescript": "Not an override: typescript stays on 6.x because typescript-eslint and test-only compiler-API callers need the JS API that TypeScript 7 does not ship. Type checking uses the native TypeScript 7 compiler through the @typescript/native alias (npm run check). Move typescript to 7.x once typescript-eslint supports the TypeScript 7.1 API."
+    "typescript": "Not an override: typescript stays on 6.x because typescript-eslint and test-only compiler-API callers need the JS API that TypeScript 7 does not ship. Type checking uses the native TypeScript 7 compiler through the @typescript/native alias (npm run check). Move typescript to 7.x once typescript-eslint supports the TypeScript 7.1 API.",
+    "websocket-driver": "Force websocket-driver 0.8.3+ to clear GHSA-c4gv-fww2-jp3r, GHSA-v36f-rjg3-3v46, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh, GHSA-j7r2-xppq-m353, GHSA-mxfr-rg9v-vp3c, and GHSA-pgmr-8h6h-x8vv (WebSocket denial of service, server crash, and memory exhaustion). Reaches sf-omp through @salesforce/core and @salesforce/apex-node -> faye -> faye-websocket, whose range (>=0.5.1) already admits the patched release; remove once faye-websocket requires 0.8.3+."
   },
   "overrides": {
     "fast-xml-parser": "$fast-xml-parser",
@@ -217,7 +218,8 @@
     "@earendil-works/pi-coding-agent": {
       "semver": "^7.8.6",
       "undici": "^8.14.1"
-    }
+    },
+    "websocket-driver": "^0.8.3"
   },
   "allowScripts": {
     "bun@1.4.4": true,

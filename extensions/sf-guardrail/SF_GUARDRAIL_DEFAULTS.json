@@ -469,20 +469,26 @@
       },
       {
         "id": "sf-org-api-destructive-prod",
-        "description": "sf org api with destructive HTTP method on production",
+        "description": "sf api request rest that can write to production",
         "match": {
           "tool": "bash",
           "ast": {
             "cmd": "sf",
-            "subCmd": ["org", "api"],
-            "flagIn": {
-              "--method": ["DELETE", "PATCH", "PUT"]
-            }
+            "subCmd": ["api", "request", "rest"],
+            "anyFlag": [
+              {
+                "names": ["--method", "-X"],
+                "values": ["POST", "PUT", "PATCH", "DELETE"]
+              },
+              {
+                "names": ["--file", "-f"]
+              }
+            ]
           }
         },
         "whenOrgType": ["production"],
         "action": "confirm",
-        "confirmMessage": "Call PRODUCTION org {orgAlias} REST API with destructive HTTP method?\n\n  {command}",
+        "confirmMessage": "Call PRODUCTION org {orgAlias} REST API with a method that can write?\n\n  {command}",
         "enabled": true
       },
       {
@@ -498,6 +504,40 @@
         "whenOrgType": ["production"],
         "action": "confirm",
         "confirmMessage": "Create data on PRODUCTION org {orgAlias}?\n\n  {command}"
+      },
+      {
+        "id": "sf-api-graphql-prod",
+        "description": "sf api request graphql targeting production",
+        "match": {
+          "tool": "bash",
+          "ast": {
+            "cmd": "sf",
+            "subCmd": ["api", "request", "graphql"]
+          }
+        },
+        "whenOrgType": ["production"],
+        "action": "confirm",
+        "confirmMessage": "Run GraphQL on PRODUCTION org {orgAlias}? The body can contain mutations.\n\n  {command}",
+        "enabled": true
+      },
+      {
+        "id": "sf-org-access-prod",
+        "description": "sf org assign/create user access on production",
+        "match": {
+          "tool": "bash",
+          "ast": {
+            "cmd": "sf",
+            "subCmd": [
+              "org",
+              ["assign", "create"],
+              ["permset", "permsetlicense", "user", "agent-user"]
+            ]
+          }
+        },
+        "whenOrgType": ["production"],
+        "action": "confirm",
+        "confirmMessage": "Change user access on PRODUCTION org {orgAlias}?\n\n  {command}",
+        "enabled": true
       },
       {
         "id": "sf-package-install-prod",

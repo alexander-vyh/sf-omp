@@ -13,7 +13,16 @@ fail-closed behavior, session approval memory, and audit path:
 - **Command gate** structurally matches dangerous commands, including commands
   later in simple shell chains.
 - **Org-aware gate** applies production-level policy after resolving the target
-  org type; unresolved targets fail closed.
+  org type; unresolved targets fail closed. It covers `sf` data, deploy,
+  anonymous Apex, package, agent, user-access, REST-write and GraphQL commands,
+  including those behind assignments, wrappers such as `env` and `timeout`,
+  `bash -c`, substitutions, multi-line scripts, and legacy `sfdx` ids. It cannot
+  see what a script file or a command assembled from variables will run.
+- **Eval gate** reads each OMP `eval` cell and applies the command and org-aware
+  rules to the commands it starts with `sh()`, `!cmd`, `subprocess`, `Bun.$` and
+  similar. Each approval covers one run of the cell. A Salesforce command built at run
+  time needs approval on production. It cannot see helpers defined in an earlier
+  approved cell, script files, or direct HTTP calls.
 - **Native-tool gate** classifies known durable mutations from Agent Script,
   SF Flow, Data 360, Apex, Slack, SOQL, and SF Browser surfaces.
 
