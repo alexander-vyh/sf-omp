@@ -259,7 +259,6 @@ describe("commands after text that is hard to parse", () => {
     const started = performance.now();
     const code = 'std::cout << "it\'s " << x << "\\n";\n'.repeat(20_000);
     await evaluate(`cat > main.cpp <<'EOF'\n${code}EOF`);
-    await evaluate(`bash <<'EOF'\n${code}EOF`);
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 

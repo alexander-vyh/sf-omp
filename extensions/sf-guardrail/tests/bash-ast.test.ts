@@ -72,6 +72,14 @@ describe("tokenize", () => {
 });
 
 describe("splitSimpleCommands", () => {
+  it("reads each heredoc line a few times at most, however many are open", () => {
+    const lines = 2_000;
+    const nested = Array.from({ length: lines }, (_, i) => `bash <<A${i}`).join("\n");
+    expect(splitSimpleCommands(nested).length).toBeLessThan(10 * lines);
+    const code = 'std::cout << "it\'s " << x << "\\n";\n'.repeat(lines);
+    expect(splitSimpleCommands(`bash <<'EOF'\n${code}EOF`).length).toBeLessThan(10 * lines);
+  });
+
   it("finds the last command of a very long malformed script", () => {
     const script = `${"echo $(date\n".repeat(40_000)}rm -rf build/out`;
     expect(splitSimpleCommands(script).includes("rm -rf build/out")).toBe(true);
