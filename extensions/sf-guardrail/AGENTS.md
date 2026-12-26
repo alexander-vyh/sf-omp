@@ -29,6 +29,7 @@ One-file-per-concern split:
 | Several risky commands in one call   | `lib/combined-decision.ts`                          |
 | Target org set by earlier commands   | `lib/shell-targets.ts`                              |
 | Targets remembered across calls      | `lib/target-memory.ts`                              |
+| Targets from files and projects      | `lib/target-files.ts`                               |
 | OMP eval cell command extraction     | `lib/eval-cell.ts`                                  |
 | OMP eval cell risk gate              | `lib/eval-cell-risk-gate.ts`                        |
 | File-policy risk gate                | `lib/file-policy-gate.ts`                           |

@@ -6,7 +6,7 @@
  * Safety Subjects. Custom allowedPatterns intentionally short-circuit later
  * command/org-aware gates to preserve existing commandGate semantics.
  */
-import { matches } from "./bash-ast.ts";
+import { extractTargetOrg, matches } from "./bash-ast.ts";
 import { fingerprintCommand, fingerprintPath } from "./fingerprint.ts";
 import { evaluateCommand } from "./command-gate.ts";
 import { combineDecisions } from "./combined-decision.ts";
@@ -134,9 +134,14 @@ export async function evaluateCommandRiskWithOrgLookup(
   // A delete that names no org may also hit one that an earlier command put in force.
   const { decision } = result;
   const decisions = [decision];
+  const orgs = new Map<string | undefined, OrgContext>();
   for (const { source, call, tokens } of effectiveCommands(subject.command, subject.targets)) {
     if (call === undefined || call === source || !matches(tokens, ORG_DELETE)) continue;
-    const org = await resolveOrgContextWithLookup(source, cwd, config.productionAliases);
+    const target = extractTargetOrg(tokens);
+    const org =
+      orgs.get(target) ??
+      (await resolveOrgContextWithLookup(source, cwd, config.productionAliases));
+    orgs.set(target, org);
     const exact = decision.approvalScope?.riskTier === "local_dangerous_exact";
     const scope =
       exact && decision.approvalScope

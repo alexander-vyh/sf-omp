@@ -23,6 +23,8 @@ import {
   targetsConfiguredBy,
   targetsExportedBy,
   type TargetSetting,
+  targetsUncoveredBy,
+  variablesClearedFor,
 } from "./shell-targets.ts";
 
 const MAX_DEPTH = 5;
@@ -126,6 +128,36 @@ const LEGACY_SF_COMMANDS: Record<string, string> = {
   "force user create": "org create user",
 };
 
+/** Commands that run another one named among their arguments, whatever their options are. */
+const LAUNCHERS = new Set(
+  [
+    "arch",
+    "aws-vault",
+    "direnv",
+    "docker",
+    "doppler",
+    "dotenv",
+    "dotenvx",
+    "flock",
+    "kubectl",
+  ].concat([
+    "mise",
+    "nix",
+    "op",
+    "podman",
+    "retry",
+    "screen",
+    "script",
+    "ssh",
+    "tmux",
+    "unbuffer",
+    "xvfb-run",
+  ]),
+);
+const LAUNCHED = /(?:^|\/)(?:sf|sfdx|npx|env|(?:ba|da|k|z)?sh)$/;
+/** After an executable that a variable names, as in `$SF data update …`. */
+const SF_TOPIC = /^(?:agent|apex|api|data|deploy|force|org|package|project)(?::|$)/;
+
 const PACKAGE_RUNNERS = new Set(["npx", "bunx", "pnpm", "yarn", "npm"]);
 /** These also accept the whole command as one argument. */
 const SCRIPT_WRAPPERS = new Set(["parallel", "watch"]);
@@ -176,13 +208,18 @@ type InlineTargets = Record<string, string>;
 
 function resolve(
   item: SimpleCommand,
-  targets: readonly string[],
+  inForce: readonly string[],
   outer: InlineTargets,
   depth: number,
 ): EffectiveCommand[] {
   const { head, args } = item.tokens;
   if (depth > MAX_DEPTH) return [item];
 
+  const uncovered = targetsUncoveredBy(variablesClearedFor(item.tokens));
+  const targets = addTargets(
+    inForce,
+    uncovered.map(({ org }) => org),
+  );
   const inline = { ...outer };
   for (const word of [head, ...args]) {
     const [, variable, org] = TARGET_VARIABLE.exec(word) ?? [];
@@ -223,7 +260,11 @@ function resolve(
     ? { skipAssignments: true }
     : (COMMAND_WRAPPERS[head] ?? EXTRA_WRAPPERS[head]);
   if (wrapper) {
-    const index = commandIndexAfterOptions(args, wrapper);
+    let index = commandIndexAfterOptions(args, wrapper);
+    // `env $(cat .env) sf …` loads variables.
+    while (head === "env" && index !== undefined && /^(?:\$\(|`)/.test(args[index] ?? "")) {
+      index = index + 1 < args.length ? index + 1 : undefined;
+    }
     // `env -S 'sf …'`, among env's own options only.
     const split = args.slice(0, index).findIndex((arg) => ENV_SPLIT.test(arg));
     if (head === "env" && split >= 0) {
@@ -235,6 +276,17 @@ function resolve(
     if (SCRIPT_WRAPPERS.has(head) && /\s/.test(args[index] ?? "")) return script(args[index] ?? "");
     return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
   }
+
+  if (LAUNCHERS.has(head) || args.includes("--")) {
+    // `ssh host 'sf …'` takes a quoted script. `op run -- sf …` takes separate words.
+    const scripts = args.filter((arg) => /\s/.test(arg) && /\bsf(?:dx)?\s/.test(arg));
+    const index = args.findIndex((arg) => LAUNCHED.test(arg));
+    if (index >= 0) {
+      return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
+    }
+    return LAUNCHERS.has(head) && scripts.length > 0 ? scripts.flatMap(script) : [item];
+  }
+  if (/^[$`]/.test(head) && SF_TOPIC.test(args[0] ?? "")) return again({ head: "sf", args });
 
   if (head !== "sf" && head !== "sfdx") return [item];
   const tokens = { head: "sf", args: currentSfArgs(args) };

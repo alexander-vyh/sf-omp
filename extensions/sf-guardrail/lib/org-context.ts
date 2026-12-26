@@ -22,6 +22,7 @@ import {
 } from "../../../lib/common/sf-environment/org-type.ts";
 import type { ConfigInfo, OrgInfo } from "../../../lib/common/sf-environment/types.ts";
 import { extractTargetOrg, tokenize, tokenizeSimpleCommands } from "./bash-ast.ts";
+import { defaultPlace } from "./shell-targets.ts";
 import type { OrgTypeFilter } from "./types.ts";
 
 export type OrgResolutionSource =
@@ -147,7 +148,10 @@ export async function resolveOrgContextForTargetWithLookup(
 ): Promise<OrgContext> {
   // Display snapshots are not current default/auth authority. Re-read local
   // config and saved identity at the operation seam without probing the network.
-  const alias = targetOrg ?? (await detectDefaultTargetOrg(cwd));
+  const place = targetOrg === undefined ? {} : defaultPlace(targetOrg);
+  const alias = place
+    ? await detectDefaultTargetOrg(place.directory ?? cwd, place.savedOnly)
+    : targetOrg;
   const isExplicit = targetOrg !== undefined;
   if (!alias) return guessedProduction(undefined, isExplicit);
 
@@ -204,10 +208,10 @@ function fromOrgInfo(
   };
 }
 
-async function detectDefaultTargetOrg(cwd: string): Promise<string | undefined> {
+async function detectDefaultTargetOrg(cwd: string, savedOnly = false): Promise<string | undefined> {
   try {
     const config = await withTimeout<ConfigInfo>(
-      detectConfig(cwd, { fresh: true }),
+      detectConfig(cwd, savedOnly ? { fresh: true, savedOnly } : { fresh: true }),
       CONFIG_LOOKUP_TIMEOUT_MS,
     );
     return config.hasTargetOrg ? config.targetOrg : undefined;

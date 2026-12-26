@@ -12,6 +12,7 @@ import { evaluateOrgAware } from "./org-aware-gate.ts";
 import { resolveOrgContext, resolveOrgContextWithLookup, type OrgContext } from "./org-context.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
 import { safetyEnvelopeForOrgAware } from "./safety-envelope.ts";
+import { defaultPlace } from "./shell-targets.ts";
 import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
 
 export function evaluateOrgAwareRisk(
@@ -68,7 +69,10 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
     if (!decision) continue;
     decision.orgCall = call ?? orgCommand;
     if (decision.orgCall !== orgCommand) {
-      decision.reason += `\n\nThe command names no org. An earlier SF_TARGET_ORG or \`sf config set\` may point it at ${target}. Add \`-o\` to say which org, or run \`unset SF_TARGET_ORG\` on its own to clear it.`;
+      decision.reason +=
+        target && defaultPlace(target)
+          ? `\n\nThe command names no org. Where it runs, that may mean ${target}. Add \`-o\` to say which org.`
+          : `\n\nThe command names no org. An earlier SF_TARGET_ORG, \`sf config set\` or environment file may point it at ${target}. Add \`-o\` to say which org, or run \`unset SF_TARGET_ORG\` on its own to clear it.`;
     }
     decisions.push(decision);
   }

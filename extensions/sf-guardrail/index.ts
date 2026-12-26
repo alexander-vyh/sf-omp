@@ -157,7 +157,7 @@ export default function sfGuardrail(pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     const verdict = await judge(event, ctx);
     // Only a call that runs can redirect the ones after it.
-    if (!verdict) callStarted(ctx.sessionManager, event);
+    if (!verdict) callStarted(ctx.sessionManager, event, ctx.cwd);
     return verdict;
   });
 

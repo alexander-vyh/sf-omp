@@ -21,23 +21,70 @@ const UNKNOWN = "${SF_TARGET_ORG}";
 const MAX_TARGETS = 5;
 const MAX_ORG_LENGTH = 200;
 
+/** Stands for what `sf config` saved, once the environment no longer overrides it. */
+export const SAVED_DEFAULT = "the saved default org";
+const DEFAULT_OF = "the default org of ";
+
+/** Stands for the default org of the project at `directory`. */
+export function defaultOrgOf(directory: string): string {
+  return `${DEFAULT_OF}${directory}`;
+}
+
+/** Where to look up a target that stands for a default org. Undefined for a named org. */
+export function defaultPlace(
+  target: string,
+): { directory?: string; savedOnly?: boolean } | undefined {
+  if (target === SAVED_DEFAULT) return { savedOnly: true };
+  return target.startsWith(DEFAULT_OF) ? { directory: target.slice(DEFAULT_OF.length) } : undefined;
+}
+
 /** Targets this command puts in the shell's environment. */
 export function targetsExportedBy({ head, args }: TokenizedCommand): TargetSetting[] {
   const words = [head, ...args];
-  if (!DECLARATIONS.has(head) && !words.every((word) => /^\w+=/.test(word))) return [];
+  const assigns = DECLARATIONS.has(head) || words.every((word) => /^\w+=/.test(word));
+  if (!assigns && head !== "unset") return [];
   return words.flatMap((word) => {
     const [, variable, org] = TARGET_VARIABLE.exec(word) ?? [];
-    return org ? { variable, org } : [];
+    if (assigns && org) return { variable, org };
+    return variable && (head === "unset" || org === "") ? targetsUncoveredBy([variable]) : [];
   });
 }
 
-/** Default targets that this command saves with `sf config set`. Later calls read them from disk. */
+/** OMP itself may run with a target. Clearing that variable lets the saved default through. */
+export function targetsUncoveredBy(variables: readonly string[]): TargetSetting[] {
+  return variables.flatMap((variable) =>
+    process.env[variable] ? { variable, org: SAVED_DEFAULT } : [],
+  );
+}
+
+/** Variables cleared for one command, as in `env -u SF_TARGET_ORG sf …` or `SF_TARGET_ORG= sf …`. */
+export function variablesClearedFor({ head, args }: TokenizedCommand): string[] {
+  const all =
+    head === "env" && args.some((arg) => /^-(?:$|[A-Za-z]*i|-ignore-environment$)/.test(arg));
+  if (all) return ["SF_TARGET_ORG", "SFDX_DEFAULTUSERNAME"];
+  return [head, ...args].flatMap(
+    (word) => /^(?:-u|--unset=)?(SF_TARGET_ORG|SFDX_DEFAULTUSERNAME)=?$/.exec(word)?.[1] ?? [],
+  );
+}
+
+/** Default targets that this command saves. Later calls read them from disk. */
 export function targetsConfiguredBy({ head, args }: TokenizedCommand): string[] {
   const [topic, action, ...names] = args.filter((arg) => !arg.startsWith("-"));
-  if (head !== "sf" || topic !== "config" || action !== "set") return [];
+  if (head !== "sf") return [];
+  // A new login can become the default. Until it finishes, its org is unknown.
+  if ((topic === "org" && action === "login") || topic === "auth") {
+    if (!args.some((arg) => /^(?:-s|--set-?default(?:username)?)$/.test(arg))) return [];
+    const alias = args.findIndex((arg) => /^(?:-a|--alias|--setalias)$/.test(arg));
+    return [args[alias + 1] && alias >= 0 ? args[alias + 1] : UNKNOWN];
+  }
+  if (topic !== "config") return [];
+  const setting = /^(?:target-org|defaultusername)(?:=(.*))?$/s;
+  // Without the project's default, the global one applies.
+  if (action === "unset") return names.some((name) => setting.test(name)) ? [UNKNOWN] : [];
+  if (action !== "set") return [];
   return names.flatMap((name, index) => {
-    const setting = /^(?:target-org|defaultusername)(?:=(.*))?$/s.exec(name);
-    return setting ? (setting[1] ?? names[index + 1]) || [] : [];
+    const match = setting.exec(name);
+    return match ? (match[1] ?? names[index + 1]) || [] : [];
   });
 }
 
@@ -59,31 +106,69 @@ const VALUE = `(?:["'\`]([^"'\`\\n]+)["'\`]|([\\w.@-]+))?`;
 /** Settings that last after the cell, such as `os.environ["SF_TARGET_ORG"] = "x"`. */
 const LASTING = [
   `(?:environ\\[\\s*["']|process\\.env(?:\\.|\\[\\s*["']))${NAME}["']?\\s*\\]?\\s*(?:\\?\\?|\\|\\|)?=(?!=)\\s*${VALUE}`,
-  `(?:putenv|setdefault)\\(\\s*["']${NAME}["']\\s*,\\s*${VALUE}`,
-  `environ\\.update\\([^)]*?["']?${NAME}["']?\\s*[:=]\\s*${VALUE}`,
-  `^\\s*%(?:set_)?env\\s+${NAME}[ \\t=]+${VALUE}`,
+  `(?:putenv|setdefault|\\benv)\\(\\s*["']${NAME}["']\\s*,\\s*${VALUE}`,
+  `environ\\.update\\([^)]{0,1000}?["']?${NAME}["']?\\s*[:=]\\s*${VALUE}`,
+  `^[ \\t]*%(?:set_)?env\\s+${NAME}[ \\t=]+${VALUE}`,
 ].map((source) => new RegExp(source, "gm"));
+/** Writes that name the variable elsewhere, such as `os.environ[key] = "x"`. */
+const INDIRECT = new RegExp(
+  `(?:environ|process\\.env)\\[\\s*[A-Za-z_$][\\w$.]*\\s*\\]\\s*=(?!=)\\s*${VALUE}`,
+  "g",
+);
+/** Writes that copy a whole mapping, such as `os.environ.update(settings)`. */
+const COPYING = /environ\.update\(|environ\s*\|=|Object\.assign\(\s*process\.env/;
 /** Settings for one child process, such as `env={"SF_TARGET_ORG": "x"}`. */
 const PASSING = [
   `["']${NAME}["']\\s*:\\s*${VALUE}`,
   `(?<!["'\\w.])${NAME}\\s*[:=](?!=)\\s*${VALUE}`,
 ].map((source) => new RegExp(source, "gm"));
 const CLEARING = new RegExp(
-  `^(?:del\\s+os\\.environ\\[\\s*["']|os\\.environ\\.pop\\(\\s*["']|os\\.unsetenv\\(\\s*["']|delete\\s+process\\.env(?:\\.|\\[\\s*["']))${NAME}`,
-  "gm",
+  `^(?:del\\s+os\\.environ\\[\\s*["']|os\\.environ\\.pop\\(\\s*["']|delete\\s+process\\.env(?:\\.|\\[\\s*["']))${NAME}`,
+  "m",
+);
+/** The same in any position, on a copy too. */
+const MAYBE_CLEARING = new RegExp(
+  `(?:\\bdel\\s+[\\w.]+\\[\\s*["']|\\.pop\\(\\s*["']|unsetenv\\(\\s*["']|\\bdelete\\s+[\\w.]+?(?:\\.|\\[\\s*["']))${NAME}`,
+  "g",
 );
 
 export function targetsLastingAfterCell(code: string): TargetSetting[] {
-  return readAll(LASTING, withoutComments(code));
+  const text = withoutComments(code);
+  return [...readAll(LASTING, text), ...targetsSetIndirectly(text), ...uncoveredByCell(text)];
 }
 
 export function targetsPassedInCell(code: string): TargetSetting[] {
   return readAll(PASSING, withoutComments(code));
 }
 
-/** Variables that a cell removes at its top level. */
+/** Variables that a cell certainly removes when it succeeds. */
 export function targetsClearedByCell(code: string): string[] {
-  return [...code.matchAll(CLEARING)].map(([, variable]) => variable);
+  const cleared: string[] = [];
+  let before = 0;
+  for (let rest = code; ; rest = code.slice(before)) {
+    const match = CLEARING.exec(rest);
+    if (!match) return cleared;
+    // Text in a multi-line string, or in a block that may not run, clears nothing.
+    if (/["']{3}|[`{]/.test(code.slice(0, before + match.index))) return cleared;
+    cleared.push(match[1]);
+    before += match.index + match[0].length;
+  }
+}
+
+function targetsSetIndirectly(code: string): TargetSetting[] {
+  const variable = /["'`](SF_TARGET_ORG|SFDX_DEFAULTUSERNAME)["'`]/.exec(code)?.[1];
+  const passed = readAll(PASSING, code);
+  const copied = COPYING.test(code) ? passed : [];
+  if (!variable) return copied;
+  const assigned = [...code.matchAll(INDIRECT)].map(([, text, word]) => ({
+    variable,
+    org: text ?? word ?? UNKNOWN,
+  }));
+  return assigned.length > 0 ? [...assigned, ...passed] : copied;
+}
+
+function uncoveredByCell(code: string): TargetSetting[] {
+  return targetsUncoveredBy([...code.matchAll(MAYBE_CLEARING)].map(([, variable]) => variable));
 }
 
 function readAll(patterns: RegExp[], code: string): TargetSetting[] {
@@ -97,5 +182,5 @@ function readAll(patterns: RegExp[], code: string): TargetSetting[] {
 }
 
 function withoutComments(code: string): string {
-  return code.replace(/^\s*(?:#|\/\/).*$/gm, "");
+  return code.replace(/^[ \t]*(?:#|\/\/).*$/gm, "");
 }

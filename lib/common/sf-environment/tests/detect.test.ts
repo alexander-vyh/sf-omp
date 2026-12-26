@@ -345,6 +345,22 @@ describe("detectConfig", () => {
     expect(configCreateMock).toHaveBeenCalledWith({ projectPath: "/workspace" });
   });
 
+  it("reads the saved default behind an environment override when requested", async () => {
+    configGetInfoMock.mockReturnValue({ value: "EnvOrg", location: "Environment" });
+    const saved = (org?: string) => ({ get: () => org });
+    const aggregator = { getInfo: configGetInfoMock, getGlobalConfig: () => saved("GlobalOrg") };
+    configCreateMock.mockResolvedValueOnce({ ...aggregator, getLocalConfig: () => undefined });
+    expect(await detectConfig("/workspace", { savedOnly: true })).toMatchObject({
+      targetOrg: "GlobalOrg",
+      location: "Global",
+    });
+    configCreateMock.mockResolvedValueOnce({ ...aggregator, getLocalConfig: () => saved("Own") });
+    expect(await detectConfig("/workspace", { savedOnly: true })).toMatchObject({
+      targetOrg: "Own",
+      location: "Local",
+    });
+  });
+
   it("captures an explicit org-api-version independently from target-org", async () => {
     configGetInfoMock.mockImplementation((key) => {
       if (key === "target-org") return { value: "MyOrg", location: "Global" };
