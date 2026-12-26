@@ -22,9 +22,9 @@
  *
  * The registry is process-scoped; tests and reloads use the unregister
  * function returned by `registerExtensionDoctor` to clean up. Its backing
- * Map lives on globalThis because Pi's jiti loader (moduleCache: false) gives
- * each extension entry its own copy of this module; a module-level Map would
- * leave sf-pi-manager reading an empty registry.
+ * Map lives on globalThis because the host gives each extension entry its own
+ * copy of this module; a module-level Map would leave sf-pi-manager reading an
+ * empty registry.
  */
 
 export type DoctorCheckSeverity = "ok" | "info" | "warn" | "error";

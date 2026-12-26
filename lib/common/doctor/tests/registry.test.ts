@@ -8,7 +8,7 @@
  *   - thrown provider returns "error"
  *   - timed-out provider returns "timeout" without blocking the rest
  *   - results are sorted by extensionId for stable render order
- *   - registrations are shared across duplicate module instances (Pi's jiti loader)
+ *   - registrations are shared across duplicate module instances
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -41,9 +41,9 @@ function buildReport(extensionId: string, severity: "ok" | "warn" = "ok"): Exten
 
 describe("doctor registry", () => {
   it("shares registrations across duplicate module instances", async () => {
-    // Pi's jiti loader (moduleCache: false) gives each extension entry its own
-    // copy of this module. A provider registered by one extension must still be
-    // visible to sf-pi-manager's copy, or `/sf-pi doctor` aggregates nothing.
+    // The host gives each extension entry its own copy of this module. A provider
+    // registered by one extension must still be visible to sf-pi-manager's copy,
+    // or `/sf-pi doctor` aggregates nothing.
     vi.resetModules();
     const producer = await import("../registry.ts");
     vi.resetModules();
