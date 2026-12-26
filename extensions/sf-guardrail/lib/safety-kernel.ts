@@ -17,6 +17,8 @@ import { evaluateFilePolicy } from "./file-policy-gate.ts";
 import { evaluateOrgAwareRiskWithOrgLookup } from "./org-aware-risk-gate.ts";
 import { evaluateNativeToolRiskWithOrgLookup } from "./native-tool-risk-gate.ts";
 import { normalizeSafetySubject } from "./safety-subject.ts";
+import { addTargets } from "./shell-targets.ts";
+import { targetsAround } from "./target-files.ts";
 import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
 
 export interface SafetyKernelInput {
@@ -63,9 +65,13 @@ export async function evaluateSafety(
 }
 
 async function evaluateShellCommand(
-  subject: ShellCommandSafetySubject,
+  { targets = [], ...call }: ShellCommandSafetySubject,
   input: SafetyKernelInput,
 ): Promise<GuardrailDecision | undefined> {
+  const subject = {
+    ...call,
+    targets: addTargets(targets, targetsAround(call.command, input.cwd)),
+  };
   const commandRisk = await evaluateCommandRiskWithOrgLookup(
     subject,
     input.cwd,

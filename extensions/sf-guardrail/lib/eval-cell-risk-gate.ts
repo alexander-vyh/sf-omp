@@ -13,7 +13,11 @@ import { evalCellCommands } from "./eval-cell.ts";
 import { fingerprintText } from "./fingerprint.ts";
 import { resolveOrgContextWithLookup } from "./org-context.ts";
 import { addTargets, targetsLastingAfterCell, targetsPassedInCell } from "./shell-targets.ts";
+import { defaultsOf, targetsLoadedBy } from "./target-files.ts";
 import type { ClassifiedDecision, EvalCellSafetySubject, GuardrailConfig } from "./types.ts";
+
+/** A literal working directory, as in `cwd="other-project"` or `os.chdir("other-project")`. */
+const DIRECTORY = /(?:\bcwd["']?\s*[=:]|\bchdir\()\s*(?:Path\()?["']([^"'\n]+)["']/g;
 
 export async function evaluateEvalCellRisk(
   subject: EvalCellSafetySubject,
@@ -26,8 +30,10 @@ export async function evaluateEvalCellRisk(
 ): Promise<ClassifiedDecision | undefined> {
   const { commands, opaque } = evalCellCommands(subject.code, subject.language);
   // The cell's commands share its environment, so a target set by one counts for all.
-  const set = commands.map(settingsIn);
+  const set = commands.flatMap((command) => [settingsIn(command), targetsLoadedBy(command, cwd)]);
+  const directories = [...subject.code.matchAll(DIRECTORY)].map(([, directory]) => directory);
   const targets = addTargets(subject.targets ?? [], [
+    ...defaultsOf(directories, cwd),
     ...targetsPassedInCell(subject.code).map(({ org }) => org),
     ...targetsLastingAfterCell(subject.code).map(({ org }) => org),
     ...set.flatMap(({ exported }) => exported.map(({ org }) => org)),

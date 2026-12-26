@@ -53,8 +53,20 @@ export function tokenize(command: string): TokenizedCommand | undefined {
   return first ? tokenizeSimple(first) : undefined;
 }
 
-/** A command that runs its standard input as a script. */
-const SCRIPT_READER = /(?:^|[\s/;&|(])(?:ba|da|k|z)?sh(?=\s|$)|(?:^|[\s/;&|(])ssh\s/;
+/** A command that runs text as a script. */
+const SCRIPT_READER = /(?:^|[\s/;&|(])(?:(?:ba|da|k|z)?sh(?=[\s<]|$)|(?:ssh|eval)\s)/;
+/** A command that stores or prints a heredoc, which is then most often prose. */
+const TEXT_READER = /(?:^|[;&|(])\s*(?:sudo\s+)?(?:cat|tee|git|gh)\s[^;&|]*<</;
+/** The file that a line writes. */
+const WRITTEN_FILE = /(?:(?<![\d&])>{1,2}|\btee(?:\s+-\w+)*\s)\s*["']?([^\s"'<>;&|]+)/;
+const DOCUMENT = /\.(?!(?:ba|da|k|z)?sh$|command$|env\w*$)\w+$/;
+
+/** Whether the heredoc that `line` opens may run as a script. */
+function mayRun(line: string): boolean {
+  if (SCRIPT_READER.test(line) || !TEXT_READER.test(line)) return true;
+  const file = WRITTEN_FILE.exec(line)?.[1];
+  return file !== undefined && !DOCUMENT.test(file);
+}
 
 /** Deeper nesting is read as text, which keeps hostile input linear. */
 const MAX_NESTING = 20;
@@ -75,7 +87,7 @@ export function splitSimpleCommands(command: string): string[] {
  * The same commands, grouped by the line or substitution they share. Only
  * neighbors within a group can feed each other through a pipe.
  */
-function commandGroups(command: string, depth = 0): string[][] {
+function commandGroups(command: string, depth = 0, inScript = false): string[][] {
   const source = command.trim();
   if (depth > MAX_NESTING) return source ? [[source]] : [];
   const groups: string[][] = [[]];
@@ -112,7 +124,8 @@ function commandGroups(command: string, depth = 0): string[][] {
 
     const substitution = quote === "'" ? undefined : substitutionAt(source, i);
     if (substitution) {
-      addNested(commandGroups(substitution.body, depth + 1));
+      // `bash -c "$(cat <<EOF …)"` runs what the substitution prints.
+      addNested(commandGroups(substitution.body, depth + 1, SCRIPT_READER.test(current)));
       lost ||= !substitution.closed;
       current += source.slice(i, substitution.end);
       i = substitution.end;
@@ -186,14 +199,16 @@ function commandGroups(command: string, depth = 0): string[][] {
         groups.push([]);
         afterOperator = false;
       }
-      const runsScript = heredocs.length > 0 && SCRIPT_READER.test(source.slice(lineStart, i));
+      const runs = heredocs.length > 0 && (inScript || mayRun(source.slice(lineStart, i)));
       i += 1;
       for (const item of heredocs.splice(0)) {
         const body = readHeredoc(source, i, item, false);
         // Line by line, so a quote in prose cannot swallow the next command. A body
-        // that a shell runs is also read whole, to follow its multi-line strings.
+        // that may run is also read whole, to follow its multi-line strings. Nested
+        // ones without a delimiter each reach to the end, so only the first are.
         for (const line of joinContinued(body.lines)) addNested(commandGroups(line, depth + 1));
-        if (runsScript) addNested(commandGroups(body.lines.join("\n"), depth + 1));
+        if (runs && (body.closed || depth < 2))
+          addNested(commandGroups(body.lines.join("\n"), depth + 1));
         lost ||= !body.closed;
         i = body.end;
       }

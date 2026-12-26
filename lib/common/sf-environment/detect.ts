@@ -173,17 +173,24 @@ function normalizePackageDir(raw: {
 /**
  * Resolve the default target-org via `ConfigAggregator`. Reads the same
  * `~/.sfdx/config.json` + project `.sf/config.json` files the `sf` CLI does;
- * just skips the subprocess + JSON parse.
+ * just skips the subprocess + JSON parse. `savedOnly` ignores `SF_TARGET_ORG`,
+ * which otherwise wins over both files.
  */
 export async function detectConfig(
   cwd?: string,
-  options: { fresh?: boolean } = {},
+  options: { fresh?: boolean; savedOnly?: boolean } = {},
 ): Promise<ConfigInfo> {
   try {
     const ConfigAggregator = await getConfigAggregatorCtor();
     if (options.fresh) await ConfigAggregator.clearInstance(cwd);
     const aggregator = await ConfigAggregator.create(cwd ? { projectPath: cwd } : undefined);
-    const targetInfo = aggregator.getInfo("target-org");
+    const local = options.savedOnly ? aggregator.getLocalConfig()?.get("target-org") : undefined;
+    const targetInfo = options.savedOnly
+      ? {
+          value: local ?? aggregator.getGlobalConfig().get("target-org"),
+          location: local ? "Local" : "Global",
+        }
+      : aggregator.getInfo("target-org");
     const apiVersionInfo = aggregator.getInfo("org-api-version");
     const targetOrg =
       typeof targetInfo?.value === "string" && targetInfo.value ? targetInfo.value : undefined;

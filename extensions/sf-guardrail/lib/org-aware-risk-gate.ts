@@ -8,10 +8,12 @@
 import { extractTargetOrg, matches } from "./bash-ast.ts";
 import { combineDecisions } from "./combined-decision.ts";
 import { effectiveCommands } from "./command-wrappers.ts";
+import { fingerprintText } from "./fingerprint.ts";
 import { evaluateOrgAware } from "./org-aware-gate.ts";
 import { resolveOrgContext, resolveOrgContextWithLookup, type OrgContext } from "./org-context.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
 import { safetyEnvelopeForOrgAware } from "./safety-envelope.ts";
+import { defaultPlace } from "./shell-targets.ts";
 import type { ClassifiedDecision, GuardrailConfig, ShellCommandSafetySubject } from "./types.ts";
 
 export function evaluateOrgAwareRisk(
@@ -38,7 +40,7 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
   const decisions: ClassifiedDecision[] = [];
   const orgs = new Map<string | undefined, OrgContext>();
   const judged = new Set<string>();
-  for (const { source: orgCommand, tokens, call } of effectiveCommands(
+  for (const { source: orgCommand, tokens, call, via } of effectiveCommands(
     subject.command,
     subject.targets,
   )) {
@@ -59,16 +61,23 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
       (await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases));
     orgs.set(target, org);
     // The default org and a target set earlier are often the same org.
-    const reading = `${call ?? orgCommand}\0${org.orgId ?? org.alias}`;
+    const reading = `${via}\0${call ?? orgCommand}\0${org.orgId ?? org.alias}`;
     if (judged.has(reading)) continue;
     judged.add(reading);
     // Only the first carries the whole call: copying it into each one is quadratic.
     const shown = decisions.length === 0 ? subject.command : orgCommand;
     const decision = buildOrgAwareDecision(config, shown, orgCommand, org);
     if (!decision) continue;
+    if (via !== undefined) {
+      decision.fingerprint += `|via=${fingerprintText(via)}`;
+      if (decision.approvalScope) decision.approvalScope.fingerprint = decision.fingerprint;
+    }
     decision.orgCall = call ?? orgCommand;
     if (decision.orgCall !== orgCommand) {
-      decision.reason += `\n\nThe command names no org. An earlier SF_TARGET_ORG or \`sf config set\` may point it at ${target}. Add \`-o\` to say which org, or run \`unset SF_TARGET_ORG\` on its own to clear it.`;
+      decision.reason +=
+        target && defaultPlace(target)
+          ? `\n\nThe command names no org. Where it runs, that may mean ${target}. Add \`-o\` to say which org.`
+          : `\n\nThe command names no org. An earlier SF_TARGET_ORG, \`sf config set\` or environment file may point it at ${target}. Add \`-o\` to say which org, or run \`unset SF_TARGET_ORG\` on its own to clear it.`;
     }
     decisions.push(decision);
   }

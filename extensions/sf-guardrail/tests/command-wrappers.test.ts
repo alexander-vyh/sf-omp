@@ -67,6 +67,7 @@ describe("wrapped Salesforce writes", () => {
     ["a command after a heredoc", `cat > note.md <<EOF\nit's prose\nEOF\n${UPDATE}`],
     ["an assignment", `SF_LOG_LEVEL=error ${UPDATE}`],
     ["env", `env -u HOME A=b ${UPDATE}`],
+    ["env with loaded variables", `env $(cat .env | xargs) A=b ${UPDATE}`],
     ["timeout", `timeout -k 5 30 ${UPDATE}`],
     ["nested wrappers", `nohup env A=b timeout 30 bash -c "${UPDATE}"`],
     ["xargs", `cat ids.txt | xargs -n 1 ${UPDATE}`],
@@ -219,8 +220,20 @@ describe("commands after text that is hard to parse", () => {
       ['echo "multi\nline"', "rm -rf build/out", "rm-rf"],
       ['sf data query -q "SELECT Id\nFROM Account" -o Dev', UPDATE, "sf-data-mutate-prod"],
     ]) {
-      const command = `ssh host bash -s <<'EOF'\n${before} && ${risky}\nEOF`;
-      expect((await evaluate(command))?.ruleId, command).toBe(ruleId);
+      const heredoc = `<<'EOF'\n${before} && ${risky}\nEOF`;
+      for (const command of [
+        `ssh host bash -s ${heredoc}`,
+        `bash${heredoc}`,
+        `$SHELL ${heredoc}`,
+        `su - user ${heredoc}`,
+        `cat ${heredoc} | bash`.replace(/( <<'EOF')([^]*) \| bash$/, "$1 | bash$2"),
+        `cat > run.sh ${heredoc}\nbash run.sh`,
+        `sudo tee /usr/local/bin/run ${heredoc}`,
+        `bash -c "$(cat ${heredoc}\n)"`,
+        `bash <<EOF\n${before} && ${risky}`,
+      ]) {
+        expect((await evaluate(command))?.ruleId, command).toBe(ruleId);
+      }
     }
   });
 
@@ -234,6 +247,8 @@ describe("commands after text that is hard to parse", () => {
       for (const command of [
         `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`,
         `cat > notes.md <<'EOF'\n${body}\nEOF`,
+        `gh pr create --body-file - <<'EOF'\n${body}\nEOF`,
+        `cat <<'EOF' | tee -a docs/notes.txt\n${body}\nEOF`,
       ]) {
         expect(await evaluate(command), command).toBeUndefined();
       }
@@ -244,6 +259,7 @@ describe("commands after text that is hard to parse", () => {
     const started = performance.now();
     const code = 'std::cout << "it\'s " << x << "\\n";\n'.repeat(20_000);
     await evaluate(`cat > main.cpp <<'EOF'\n${code}EOF`);
+    await evaluate(`bash <<'EOF'\n${code}EOF`);
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 

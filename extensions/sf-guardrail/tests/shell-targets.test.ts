@@ -123,6 +123,34 @@ describe("a target set earlier in the same call", () => {
   });
 });
 
+describe("a bare `--` in a Salesforce command", () => {
+  const rest = WRITE.slice(3);
+  it.each([
+    `npm exec sf -- ${rest}`,
+    `npx sf -- ${rest}`,
+    `npx --yes @salesforce/cli -- ${rest}`,
+    `${WRITE} --`,
+    `sf data delete record -s Account -i 001 -- env`,
+  ])("keeps the target of %s", async (command) => {
+    expect(await evaluate("bash", `export SF_TARGET_ORG=Prod && ${command}`)).toMatchObject({
+      orgAlias: "Prod",
+    });
+    expect(await evaluate("bash", `SF_TARGET_ORG=Prod ${command}`)).toMatchObject({
+      orgAlias: "Prod",
+    });
+    expect(await evaluate("bash", command)).toBeUndefined();
+  });
+
+  it("keeps the current spelling of an old command id", async () => {
+    for (const command of [
+      "sfdx force:data:record:delete -u Prod -s Account -i 001 --",
+      "sf data:delete:record -o Prod -s Account -i 001 --",
+    ]) {
+      expect(await evaluate("bash", command), command).toMatchObject({ orgAlias: "Prod" });
+    }
+  });
+});
+
 describe("a write behind a less common launcher", () => {
   const PROD = `${WRITE} -o Prod`;
   it.each([
@@ -149,6 +177,15 @@ describe("a write behind a less common launcher", () => {
     `find . -exec echo {} \\; -exec ${PROD} \\;`,
     `env -iS "${PROD}"`,
     `env FOO=1 xargs -S 2048 -I{} ${PROD}`,
+    `direnv exec . ${PROD}`,
+    `op run --env-file=.env -- ${PROD}`,
+    `dotenv -e .env -- npx ${PROD}`,
+    `some-new-tool --flag -- ${PROD}`,
+    `docker exec -it box env A=b ${PROD}`,
+    `ssh host '${PROD}'`,
+    `tmux new-session -d 'cd app && ${PROD}'`,
+    `SF=sf; $SF ${PROD.slice(3)}`,
+    `"$(command -v sf)" ${PROD.slice(3)}`,
   ])("prompts for %s", async (command) => {
     expect(await evaluate("bash", command)).toMatchObject({
       ruleId: "sf-data-mutate-prod",
@@ -162,6 +199,13 @@ describe("a write behind a less common launcher", () => {
       "pnpm add -D @salesforce/cli",
       "find . -name '*.ts' -exec grep -l sf {} +",
       "caffeinate -i npm test",
+      "docker build -t sf .",
+      "git log -- sf",
+      "op read op://vault/sf/token",
+      `tmux new-session -d 'sf org list'`,
+      `docker run --rm img sh -c "rm -rf /tmp/x"`,
+      `rg -- '${PROD}' docs`,
+      "$EDITOR project/data.md",
     ]) {
       expect(await evaluate("bash", command), command).toBeUndefined();
     }
@@ -191,19 +235,34 @@ describe("a target set by an earlier call", () => {
       cwd: "/project",
       hasUI: true,
       isProjectTrusted: () => true,
-      sessionManager: { getSessionId: () => id, getEntries: () => entries },
+      sessionManager: { getSessionId: () => id, getEntries: () => entries, getBranch: () => [] },
       ui: { select, notify: vi.fn(), setStatus: vi.fn() },
     };
     let calls = 0;
     /** Judge one call and return its id and the prompt it raised, if any. */
-    const judge = async (toolName: Tool, input: object) => {
+    const judge = async (toolName: Tool, input: object, toolCallId = `${id}-${(calls += 1)}`) => {
       select.mockClear();
-      const toolCallId = `${id}-${(calls += 1)}`;
       await handlers.get("tool_call")?.({ toolName, toolCallId, input }, ctx);
       return { toolCallId, prompt: select.mock.calls[0]?.[0] };
     };
-    const finish = (toolCallId: string, isError = false) =>
-      entries.push({ type: "message", message: { role: "toolResult", toolCallId, isError } });
+    const finish = (toolCallId: string, isError = false, state?: string) =>
+      entries.push({
+        type: "message",
+        message: {
+          role: "toolResult",
+          toolCallId,
+          isError,
+          details: { async: state && { state } },
+        },
+      });
+    /** End a call that OMP had moved to the background. */
+    const endJob = (toolCallId: string, state: string) =>
+      entries.push({
+        type: "custom",
+        customType: "job_result",
+        data: { toolCallId, result: { details: { async: { state } } } },
+      });
+    const newPrompt = () => handlers.get("before_agent_start")?.({}, ctx);
     const inputFor = (toolName: Tool, source: string) =>
       toolName === "bash" ? { command: source } : { language: "py", code: source };
     /** One call that runs to its end. */
@@ -215,7 +274,7 @@ describe("a target set by an earlier call", () => {
       finish(toolCallId, isError);
       return prompt;
     };
-    return { run, judge, finish };
+    return { run, judge, finish, endJob, newPrompt };
   }
 
   it.each([
@@ -263,6 +322,11 @@ describe("a target set by an earlier call", () => {
     "cat > env.sh <<'EOF'\nexport SF_TARGET_ORG=Dev\nEOF",
     "export SF_TARGET_ORG",
     'export NOTE="see SF_TARGET_ORG=Dev"',
+    'echo "first cd app && unset SF_TARGET_ORG && retry"',
+    "true # then cd app && unset SF_TARGET_ORG",
+    "bash -c 'cd . && export SF_TARGET_ORG=Dev && true'",
+    "unset SF_TARGET_ORG=x; true",
+    "export NOTE=${NOTE:-x SF_TARGET_ORG=Dev}",
   ])("is not forgotten after %s", async (change) => {
     const { run } = session();
     await run("bash", "export SF_TARGET_ORG=Prod");
@@ -281,7 +345,47 @@ describe("a target set by an earlier call", () => {
     const change = await exported.judge("bash", { command: "export SF_TARGET_ORG=Dev" });
     expect((await exported.judge("bash", { command: WRITE })).prompt).toContain("PRODUCTION");
     exported.finish(change.toolCallId);
-    expect(await exported.run("bash", WRITE)).toContain("PRODUCTION");
+    // The write set no target, so the shell now certainly has Dev.
+    expect(await exported.run("bash", WRITE)).toBeUndefined();
+
+    const both = session();
+    await both.run("bash", "export SF_TARGET_ORG=Prod");
+    const first = await both.judge("bash", { command: "export SF_TARGET_ORG=Dev" });
+    const second = await both.judge("bash", { command: "export SF_TARGET_ORG=Prod" });
+    both.finish(second.toolCallId);
+    both.finish(first.toolCallId);
+    expect(await both.run("bash", WRITE)).toContain("PRODUCTION");
+  });
+
+  it("counts for the other tool while `sf config set` runs", async () => {
+    const { judge } = session();
+    await judge("eval", { language: "py", code: 'sh("sf config set target-org Prod")' });
+    expect((await judge("bash", { command: WRITE })).prompt).toContain("PRODUCTION");
+  });
+
+  it("follows a call that moved to the background until it ends", async () => {
+    const { run, judge, finish, endJob, newPrompt } = session();
+    await run("bash", "export SF_TARGET_ORG=Prod");
+    const change = await judge("bash", { command: "npm ci && export SF_TARGET_ORG=Dev" });
+    finish(change.toolCallId, false, "running");
+    expect(await run("bash", WRITE), "still running").toContain("PRODUCTION");
+    await newPrompt();
+    endJob(change.toolCallId, "failed");
+    expect(await run("bash", WRITE), "after it failed").toContain("PRODUCTION");
+
+    const again = await judge("bash", { command: "npm ci && export SF_TARGET_ORG=Dev" });
+    finish(again.toolCallId, false, "running");
+    await newPrompt();
+    endJob(again.toolCallId, "completed");
+    expect(await run("bash", WRITE), "after it succeeded").toBeUndefined();
+  });
+
+  it("is not forgotten because of the result of an older call with the same id", async () => {
+    const { run, judge, finish } = session();
+    finish("reused");
+    await run("bash", "export SF_TARGET_ORG=Prod");
+    await judge("bash", { command: "export SF_TARGET_ORG=Dev" }, "reused");
+    expect(await run("bash", WRITE)).toContain("PRODUCTION");
   });
 
   it("follows the saved default instead of remembering it", async () => {
@@ -321,6 +425,25 @@ describe("a target set by an earlier call", () => {
     expect(await run("bash", remove)).toBeDefined();
   });
 
+  it("does not extend an approval to a launcher that may run elsewhere", async () => {
+    const { run } = session("session");
+    const remove = "sf org delete sandbox -o Prod --no-prompt";
+    expect(await run("bash", remove)).toBeDefined();
+    expect(await run("bash", remove)).toBeUndefined();
+    expect(await run("bash", `kubectl exec pod -- ${remove}`)).toBeDefined();
+    expect(await run("bash", `docker exec app ${WRITE} -o Prod`)).toBeDefined();
+    expect(await run("bash", `docker exec app ${WRITE} -o Prod`)).toBeUndefined();
+    expect(await run("bash", `${WRITE} -o Prod`)).toBeDefined();
+    expect(await run("bash", `${WRITE} -o Prod; docker exec other ${WRITE} -o Prod`)).toBeDefined();
+  });
+
+  it("does not take a target that a launcher sets on another machine", async () => {
+    const { run } = session();
+    await run("bash", "ssh host 'export SF_TARGET_ORG=Prod; sf org list'");
+    expect(await run("bash", WRITE)).toBeUndefined();
+    expect(await run("bash", `ssh host 'export SF_TARGET_ORG=Prod; ${WRITE}'`)).toContain("Prod");
+  });
+
   it("ignores a call without input", async () => {
     const { judge } = session();
     await expect(judge("bash", undefined as never)).resolves.toBeDefined();
@@ -334,13 +457,45 @@ describe("a target set by an earlier call", () => {
     "%env SF_TARGET_ORG=Prod",
     "%set_env SF_TARGET_ORG Prod",
     'process.env.SF_TARGET_ORG ??= "Prod"',
-    'sh("export SF_TARGET_ORG=Prod")',
+    'env("SF_TARGET_ORG", "Prod")',
+    'KEY = "SF_TARGET_ORG"; os.environ[KEY] = "Prod"',
+    'for key in ("SF_TARGET_ORG", "SFDX_DEFAULTUSERNAME"): os.environ[key] = "Prod"',
+    'settings = {"SF_TARGET_ORG": "Prod"}\nos.environ.update(settings)',
+    'settings = dict(SF_TARGET_ORG="Prod")\nos.environ |= settings',
   ])("counts across eval cells: %s", async (cell) => {
     const { run } = session();
     await run("eval", cell);
     expect(await run("eval", `sh("${WRITE}")`)).toContain("PRODUCTION");
     await run("eval", 'del os.environ["SF_TARGET_ORG"]');
     expect(await run("eval", `sh("${WRITE}")`)).toBeUndefined();
+  });
+
+  it("is kept apart for `sh()`, which has a shell of its own", async () => {
+    const { run } = session();
+    await run("eval", 'sh("export SF_TARGET_ORG=Prod")');
+    for (const [cell, extra] of [
+      ['os.environ.pop("SF_TARGET_ORG", None)', {}],
+      ["x = 1", { reset: true }],
+      ['text = "unset SF_TARGET_ORG"', {}],
+      ['ok or sh("unset SF_TARGET_ORG")', {}],
+    ] as const) {
+      await run("eval", cell, false, extra);
+      expect(await run("eval", `sh("${WRITE}")`), cell).toContain("PRODUCTION");
+    }
+    await run("eval", 'sh("unset SF_TARGET_ORG")');
+    expect(await run("eval", `sh("${WRITE}")`)).toBeUndefined();
+  });
+
+  it.each([
+    'note = """\nos.environ.pop("SF_TARGET_ORG", None)\n"""',
+    'os.unsetenv("SF_TARGET_ORG")',
+    "if (done) {\ndelete process.env.SF_TARGET_ORG;\n}",
+    "if (done) return;\ndelete process.env.SF_TARGET_ORG;",
+  ])("is not cleared by an eval cell that may leave it: %s", async (cell) => {
+    const { run } = session();
+    await run("eval", 'os.environ["SF_TARGET_ORG"] = "Prod"');
+    await run("eval", cell);
+    expect(await run("eval", `sh("${WRITE}")`)).toContain("PRODUCTION");
   });
 
   it.each([
@@ -373,6 +528,13 @@ describe("a target set in an eval cell", () => {
     ["js", `process.env.SF_TARGET_ORG = "Prod";\nawait Bun.$\`${WRITE}\``],
   ])("counts in %s: %s", async (language, code) => {
     expect(await evaluate("eval", code, language)).toMatchObject({ orgAlias: "Prod" });
+  });
+
+  it("is read from a long cell in reasonable time", async () => {
+    const started = performance.now();
+    await evaluate("eval", `x = 1${"\n".repeat(60_000)}sh("${WRITE}")`);
+    await evaluate("eval", "os.environ.update(".repeat(12_000));
+    expect(performance.now() - started).toBeLessThan(1_500);
   });
 
   it("fails closed on a variable and ignores a comparison", async () => {

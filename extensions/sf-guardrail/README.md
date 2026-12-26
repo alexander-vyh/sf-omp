@@ -16,12 +16,18 @@ fail-closed behavior, session approval memory, and audit path:
   org type; unresolved targets fail closed. It covers `sf` data, deploy,
   anonymous Apex, package, agent, user-access, REST-write and GraphQL commands,
   including those behind assignments, wrappers such as `env` and `timeout`,
-  `bash -c`, substitutions, multi-line scripts, and legacy `sfdx` ids. A command
-  that names no org is judged by the default org and by any target that an earlier
-  `SF_TARGET_ORG` or `sf config set` may have put in force, including one from an
-  earlier tool call, until a call that succeeds clearly replaces or clears it. It
-  cannot see what a script file or a command assembled from
-  variables will run.
+  `bash -c`, `direnv exec`, `op run --` and `ssh`, substitutions, multi-line
+  scripts, and legacy `sfdx` ids. A command that names no org is judged by the
+  default org and by any other target that may be in force:
+  - an `SF_TARGET_ORG` or `sf config set` from earlier in the call or from an
+    earlier tool call, until a call that succeeds clearly replaces or clears it;
+  - an environment file that the command loads, as in `source prod.env`, or the
+    `.envrc` that OMP loads for its directory;
+  - the default org of another project that the command enters with `cd`;
+  - the saved default, once a command clears the target that OMP was started with.
+
+  It cannot see what a script file or a command assembled from variables will run.
+
 - **Eval gate** reads each OMP `eval` cell and applies the command and org-aware
   rules to the commands it starts with `sh()`, `!cmd`, `subprocess`, `Bun.$` and
   similar. Each approval covers one run of the cell. A Salesforce command built at run
@@ -48,8 +54,8 @@ already-attested target type, Guardrail re-reads saved configuration/auth facts
 using the supplied workspace directory. It does not use the displayed default
 snapshot or an old alias classification as current targeting authority. Failed
 resolution stays fail-closed. This is local identity resolution, not a background
-live check of every login, and it does not rewrite commands or sandbox shell
-scripts that change their own working directory.
+live check of every login, and it does not rewrite commands. A working directory or
+file name that is computed at run time is not followed.
 
 ## Commands
 

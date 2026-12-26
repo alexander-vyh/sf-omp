@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - SF Guardrail now reads OMP `eval` cells: Salesforce writes and dangerous commands started with `sh()`, `!cmd`, `subprocess`, `Bun.$` and similar get the same approval as `bash`, and a Salesforce command built at run time needs approval on production. The shell gate also sees through assignments, wrappers, `bash -c`, substitutions, multi-line scripts and legacy `sfdx` ids, and covers `sf api request rest|graphql` and `sf org assign|create` user access.
 - SF Guardrail now checks every risky command in a shell call and approves them together. It also reads commit messages, comments and `eval` cells more reliably.
 - SF Guardrail resolves the target org of a command that names none from earlier commands too, and says so in the prompt. It also sees through more launchers, such as `caffeinate`, `pnpm dlx`, `env -S` and `find -exec`.
+- SF Guardrail also takes the target org from environment files, `.envrc`, and the default of a project that a command enters. It follows background calls to their end, keeps the environments of `eval` apart, reads scripts in every kind of heredoc, and sees through launchers such as `env $(cat .env)`, `direnv exec`, `op run --` and `ssh`.
 
 ### Full SF Pi parity in OMP
 

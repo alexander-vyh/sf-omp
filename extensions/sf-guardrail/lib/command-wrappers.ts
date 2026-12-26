@@ -23,6 +23,8 @@ import {
   targetsConfiguredBy,
   targetsExportedBy,
   type TargetSetting,
+  targetsUncoveredBy,
+  variablesClearedFor,
 } from "./shell-targets.ts";
 
 const MAX_DEPTH = 5;
@@ -126,6 +128,36 @@ const LEGACY_SF_COMMANDS: Record<string, string> = {
   "force user create": "org create user",
 };
 
+/** Commands that run another one named among their arguments, whatever their options are. */
+const LAUNCHERS = new Set(
+  [
+    "arch",
+    "aws-vault",
+    "direnv",
+    "docker",
+    "doppler",
+    "dotenv",
+    "dotenvx",
+    "flock",
+    "kubectl",
+  ].concat([
+    "mise",
+    "nix",
+    "op",
+    "podman",
+    "retry",
+    "screen",
+    "script",
+    "ssh",
+    "tmux",
+    "unbuffer",
+    "xvfb-run",
+  ]),
+);
+const LAUNCHED = /(?:^|\/)(?:sf|sfdx|npx|env|(?:ba|da|k|z)?sh)$/;
+/** After an executable that a variable names, as in `$SF data update …`. */
+const SF_TOPIC = /^(?:agent|apex|api|data|deploy|force|org|package|project)(?::|$)/;
+
 const PACKAGE_RUNNERS = new Set(["npx", "bunx", "pnpm", "yarn", "npm"]);
 /** These also accept the whole command as one argument. */
 const SCRIPT_WRAPPERS = new Set(["parallel", "watch"]);
@@ -137,6 +169,8 @@ const SCRIPT_WRAPPERS = new Set(["parallel", "watch"]);
  */
 export interface EffectiveCommand extends SimpleCommand {
   call?: string;
+  /** The launcher call that starts it, maybe on another machine. An approval covers that call only. */
+  via?: string;
 }
 
 /**
@@ -176,13 +210,18 @@ type InlineTargets = Record<string, string>;
 
 function resolve(
   item: SimpleCommand,
-  targets: readonly string[],
+  inForce: readonly string[],
   outer: InlineTargets,
   depth: number,
 ): EffectiveCommand[] {
   const { head, args } = item.tokens;
   if (depth > MAX_DEPTH) return [item];
 
+  const uncovered = targetsUncoveredBy(variablesClearedFor(item.tokens));
+  const targets = addTargets(
+    inForce,
+    uncovered.map(({ org }) => org),
+  );
   const inline = { ...outer };
   for (const word of [head, ...args]) {
     const [, variable, org] = TARGET_VARIABLE.exec(word) ?? [];
@@ -223,7 +262,11 @@ function resolve(
     ? { skipAssignments: true }
     : (COMMAND_WRAPPERS[head] ?? EXTRA_WRAPPERS[head]);
   if (wrapper) {
-    const index = commandIndexAfterOptions(args, wrapper);
+    let index = commandIndexAfterOptions(args, wrapper);
+    // `env $(cat .env) sf …` loads variables.
+    while (head === "env" && index !== undefined && /^(?:\$\(|`)/.test(args[index] ?? "")) {
+      index = index + 1 < args.length ? index + 1 : undefined;
+    }
     // `env -S 'sf …'`, among env's own options only.
     const split = args.slice(0, index).findIndex((arg) => ENV_SPLIT.test(arg));
     if (head === "env" && split >= 0) {
@@ -236,7 +279,12 @@ function resolve(
     return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
   }
 
-  if (head !== "sf" && head !== "sfdx") return [item];
+  if (head !== "sf" && head !== "sfdx") {
+    if (/^[$`]/.test(head) && SF_TOPIC.test(args[0] ?? "")) {
+      return [item, ...again({ head: "sf", args })];
+    }
+    return [item, ...launchedBy(item, targets, inline, depth)];
+  }
   const tokens = { head: "sf", args: currentSfArgs(args) };
   const directed = (org: string) => {
     const words = { head: "sf", args: [...tokens.args, "--target-org", org] };
@@ -252,6 +300,31 @@ function resolve(
   const plain = unchanged ? item : { source: quote(tokens), tokens };
   const others = extractTargetOrg(tokens) ? [] : targets.map(directed);
   return [...others, plain].map((reading) => ({ ...reading, call: plain.source }));
+}
+
+/** The `sf` calls that a launcher such as `docker exec` or `op run --` starts. */
+function launchedBy(
+  { source, tokens: { head, args } }: SimpleCommand,
+  targets: readonly string[],
+  inline: InlineTargets,
+  depth: number,
+): EffectiveCommand[] {
+  const known = LAUNCHERS.has(head);
+  const from = known ? 0 : args.indexOf("--") + 1;
+  if (!known && from === 0) return [];
+  // `ssh host 'sf …'` takes a quoted script. `op run -- sf …` takes separate words.
+  const index = args.findIndex((arg, at) => at >= from && LAUNCHED.test(arg));
+  const scripts = known ? args.filter((arg) => /\s/.test(arg) && /\bsf(?:dx)?\s/.test(arg)) : [];
+  const tokens = { head: basename(args[index] ?? ""), args: args.slice(index + 1) };
+  const run = (inForce: readonly string[]) =>
+    index >= 0
+      ? resolve({ source: quote(tokens), tokens }, inForce, inline, depth + 1)
+      : scripts.flatMap((text) => resolveScript(text, inForce, inline, depth + 1));
+  // What the script exports counts inside it only: it may run on another machine.
+  const exported = settingsOf(run([])).exported.map(({ org }) => org);
+  return run(addTargets(targets, exported))
+    .filter(({ tokens: { head: name } }) => name === "sf")
+    .map((reading) => ({ ...reading, via: source }));
 }
 
 const ENV_SPLIT = /^(?:-[A-Za-z]*S|--split-string=?)/;
