@@ -148,10 +148,10 @@ export async function resolveOrgContextForTargetWithLookup(
 ): Promise<OrgContext> {
   // Display snapshots are not current default/auth authority. Re-read local
   // config and saved identity at the operation seam without probing the network.
-  const place = targetOrg === undefined ? {} : defaultPlace(targetOrg);
-  const alias = place
-    ? await detectDefaultTargetOrg(place.directory ?? cwd, place.savedOnly)
-    : targetOrg;
+  const saved = targetOrg === undefined ? undefined : defaultPlace(targetOrg);
+  const alias = saved
+    ? await detectDefaultTargetOrg(saved.directory ?? cwd, true)
+    : (targetOrg ?? (await detectDefaultTargetOrg(cwd)));
   const isExplicit = targetOrg !== undefined;
   if (!alias) return guessedProduction(undefined, isExplicit);
 

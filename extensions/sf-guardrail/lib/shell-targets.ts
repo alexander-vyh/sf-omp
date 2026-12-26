@@ -30,11 +30,12 @@ export function defaultOrgOf(directory: string): string {
   return `${DEFAULT_OF}${directory}`;
 }
 
-/** Where to look up a target that stands for a default org. Undefined for a named org. */
-export function defaultPlace(
-  target: string,
-): { directory?: string; savedOnly?: boolean } | undefined {
-  if (target === SAVED_DEFAULT) return { savedOnly: true };
+/**
+ * Where a target that stands for a saved default is saved. Undefined for a named org.
+ * An org in OMP's own environment does not count: the shell may have cleared it.
+ */
+export function defaultPlace(target: string): { directory?: string } | undefined {
+  if (target === SAVED_DEFAULT) return {};
   return target.startsWith(DEFAULT_OF) ? { directory: target.slice(DEFAULT_OF.length) } : undefined;
 }
 
@@ -42,11 +43,12 @@ export function defaultPlace(
 export function targetsExportedBy({ head, args }: TokenizedCommand): TargetSetting[] {
   const words = [head, ...args];
   const assigns = DECLARATIONS.has(head) || words.every((word) => /^\w+=/.test(word));
-  if (!assigns && head !== "unset") return [];
+  const clears = head === "unset" || (head === "export" && args.includes("-n"));
+  if (!assigns && !clears) return [];
   return words.flatMap((word) => {
     const [, variable, org] = TARGET_VARIABLE.exec(word) ?? [];
     if (assigns && org) return { variable, org };
-    return variable && (head === "unset" || org === "") ? targetsUncoveredBy([variable]) : [];
+    return variable && (clears || org === "") ? targetsUncoveredBy([variable]) : [];
   });
 }
 
@@ -148,8 +150,9 @@ export function targetsClearedByCell(code: string): string[] {
   for (let rest = code; ; rest = code.slice(before)) {
     const match = CLEARING.exec(rest);
     if (!match) return cleared;
-    // Text in a multi-line string, or in a block that may not run, clears nothing.
-    if (/["']{3}|[`{]/.test(code.slice(0, before + match.index))) return cleared;
+    // Text in a multi-line string, or code that may not run, clears nothing.
+    if (/["']{3}|[`{]|\b(?:return|exit|quit)\b/.test(code.slice(0, before + match.index)))
+      return cleared;
     cleared.push(match[1]);
     before += match.index + match[0].length;
   }

@@ -8,6 +8,7 @@
 import { extractTargetOrg, matches } from "./bash-ast.ts";
 import { combineDecisions } from "./combined-decision.ts";
 import { effectiveCommands } from "./command-wrappers.ts";
+import { fingerprintText } from "./fingerprint.ts";
 import { evaluateOrgAware } from "./org-aware-gate.ts";
 import { resolveOrgContext, resolveOrgContextWithLookup, type OrgContext } from "./org-context.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
@@ -39,7 +40,7 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
   const decisions: ClassifiedDecision[] = [];
   const orgs = new Map<string | undefined, OrgContext>();
   const judged = new Set<string>();
-  for (const { source: orgCommand, tokens, call } of effectiveCommands(
+  for (const { source: orgCommand, tokens, call, via } of effectiveCommands(
     subject.command,
     subject.targets,
   )) {
@@ -60,13 +61,17 @@ export async function evaluateOrgAwareRiskWithOrgLookup(
       (await resolveOrgContextWithLookup(orgCommand, cwd, config.productionAliases));
     orgs.set(target, org);
     // The default org and a target set earlier are often the same org.
-    const reading = `${call ?? orgCommand}\0${org.orgId ?? org.alias}`;
+    const reading = `${via}\0${call ?? orgCommand}\0${org.orgId ?? org.alias}`;
     if (judged.has(reading)) continue;
     judged.add(reading);
     // Only the first carries the whole call: copying it into each one is quadratic.
     const shown = decisions.length === 0 ? subject.command : orgCommand;
     const decision = buildOrgAwareDecision(config, shown, orgCommand, org);
     if (!decision) continue;
+    if (via !== undefined) {
+      decision.fingerprint += `|via=${fingerprintText(via)}`;
+      if (decision.approvalScope) decision.approvalScope.fingerprint = decision.fingerprint;
+    }
     decision.orgCall = call ?? orgCommand;
     if (decision.orgCall !== orgCommand) {
       decision.reason +=

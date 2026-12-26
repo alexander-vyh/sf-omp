@@ -230,6 +230,7 @@ describe("commands after text that is hard to parse", () => {
         `cat > run.sh ${heredoc}\nbash run.sh`,
         `sudo tee /usr/local/bin/run ${heredoc}`,
         `bash -c "$(cat ${heredoc}\n)"`,
+        `bash <<EOF\n${before} && ${risky}`,
       ]) {
         expect((await evaluate(command))?.ruleId, command).toBe(ruleId);
       }

@@ -6,13 +6,15 @@
  *
  * Reads small local files only. A path that is built at run time is not followed.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { effectiveCommands, settingsIn } from "./command-wrappers.ts";
 import { defaultOrgOf, type TargetSetting } from "./shell-targets.ts";
 
 const MAX_BYTES = 256 * 1024;
+/** Arguments of one command that may name files. */
+const MAX_ARGUMENTS = 50;
 /** Files that load other files. */
 const MAX_DEPTH = 3;
 
@@ -21,7 +23,7 @@ const RUNS_SF = /(?:^|[^\w.-])(?:sf|sfdx)(?=$|[^\w.-])|@salesforce\/cli/;
 /** Any word that `follow()` acts on. */
 const MOVES_OR_LOADS = /\b(?:cd|pushd|source\w*|dotenv\w*|export|env|eval)\b|(?:^|[\s;&|(])\.\s/;
 /** `export $(cat .env)` and similar, which load what another command prints. */
-const LOADS_OUTPUT = /\b(?:export|env|eval)\s[^\n]*(?:\$\(|`)/;
+const LOADS_OUTPUT = /\b(?:export|env|eval)\s[^\n;&|]{0,1000}(?:\$\(|`)/;
 const LOADERS = new Set([".", "source", "source_env", "source_env_if_exists"]);
 const DOTENV_LOADERS = new Set(["dotenv", "dotenv_if_exists", "dotenvx"]);
 const PRINTERS = new Set(["cat", "grep", "sed", "awk"]);
@@ -76,11 +78,10 @@ function follow(command: string, cwd: string): { directories: string[]; files: s
       .map((from) => path.resolve(from, text))
       .find((file) => exists(file));
   };
-  const isDirectory = (file: string) =>
-    statSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  const isDirectory = (file: string) => stat(file)?.isDirectory() ?? false;
   for (const { tokens } of effectiveCommands(command)) {
     const { head } = tokens;
-    const args = tokens.args.filter((arg) => !arg.startsWith("-"));
+    const args = tokens.args.filter((arg) => !arg.startsWith("-")).slice(0, MAX_ARGUMENTS);
     if (head === "export" || /^\w+=/.test(head)) {
       for (const word of [head, ...args]) {
         const [, name, value] = /^(\w+)=(.*)$/s.exec(word) ?? [];
@@ -138,7 +139,7 @@ function nearest(directory: string, name: string): string | undefined {
 
 function read(file: string): string {
   try {
-    return statSync(file).size > MAX_BYTES ? "" : readFileSync(file, "utf8");
+    return (stat(file)?.size ?? 0) > MAX_BYTES ? "" : readFileSync(file, "utf8");
   } catch {
     // Unreadable for the guardrail means unreadable for the command, which runs as the same user.
     return "";
@@ -146,5 +147,14 @@ function read(file: string): string {
 }
 
 function isFile(file: string): boolean {
-  return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+  return stat(file)?.isFile() ?? false;
+}
+
+/** Undefined for any path that cannot be read, such as one below a file or in a symlink loop. */
+function stat(file: string): Stats | undefined {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
 }

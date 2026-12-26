@@ -169,6 +169,8 @@ const SCRIPT_WRAPPERS = new Set(["parallel", "watch"]);
  */
 export interface EffectiveCommand extends SimpleCommand {
   call?: string;
+  /** The launcher call that starts it, maybe on another machine. An approval covers that call only. */
+  via?: string;
 }
 
 /**
@@ -277,18 +279,12 @@ function resolve(
     return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
   }
 
-  if (LAUNCHERS.has(head) || args.includes("--")) {
-    // `ssh host 'sf …'` takes a quoted script. `op run -- sf …` takes separate words.
-    const scripts = args.filter((arg) => /\s/.test(arg) && /\bsf(?:dx)?\s/.test(arg));
-    const index = args.findIndex((arg) => LAUNCHED.test(arg));
-    if (index >= 0) {
-      return again({ head: basename(args[index] ?? ""), args: args.slice(index + 1) });
+  if (head !== "sf" && head !== "sfdx") {
+    if (/^[$`]/.test(head) && SF_TOPIC.test(args[0] ?? "")) {
+      return [item, ...again({ head: "sf", args })];
     }
-    return LAUNCHERS.has(head) && scripts.length > 0 ? scripts.flatMap(script) : [item];
+    return [item, ...launchedBy(item, targets, inline, depth)];
   }
-  if (/^[$`]/.test(head) && SF_TOPIC.test(args[0] ?? "")) return again({ head: "sf", args });
-
-  if (head !== "sf" && head !== "sfdx") return [item];
   const tokens = { head: "sf", args: currentSfArgs(args) };
   const directed = (org: string) => {
     const words = { head: "sf", args: [...tokens.args, "--target-org", org] };
@@ -304,6 +300,31 @@ function resolve(
   const plain = unchanged ? item : { source: quote(tokens), tokens };
   const others = extractTargetOrg(tokens) ? [] : targets.map(directed);
   return [...others, plain].map((reading) => ({ ...reading, call: plain.source }));
+}
+
+/** The `sf` calls that a launcher such as `docker exec` or `op run --` starts. */
+function launchedBy(
+  { source, tokens: { head, args } }: SimpleCommand,
+  targets: readonly string[],
+  inline: InlineTargets,
+  depth: number,
+): EffectiveCommand[] {
+  const known = LAUNCHERS.has(head);
+  const from = known ? 0 : args.indexOf("--") + 1;
+  if (!known && from === 0) return [];
+  // `ssh host 'sf …'` takes a quoted script. `op run -- sf …` takes separate words.
+  const index = args.findIndex((arg, at) => at >= from && LAUNCHED.test(arg));
+  const scripts = known ? args.filter((arg) => /\s/.test(arg) && /\bsf(?:dx)?\s/.test(arg)) : [];
+  const tokens = { head: basename(args[index] ?? ""), args: args.slice(index + 1) };
+  const run = (inForce: readonly string[]) =>
+    index >= 0
+      ? resolve({ source: quote(tokens), tokens }, inForce, inline, depth + 1)
+      : scripts.flatMap((text) => resolveScript(text, inForce, inline, depth + 1));
+  // What the script exports counts inside it only: it may run on another machine.
+  const exported = settingsOf(run([])).exported.map(({ org }) => org);
+  return run(addTargets(targets, exported))
+    .filter(({ tokens: { head: name } }) => name === "sf")
+    .map((reading) => ({ ...reading, via: source }));
 }
 
 const ENV_SPLIT = /^(?:-[A-Za-z]*S|--split-string=?)/;

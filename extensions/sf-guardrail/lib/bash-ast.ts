@@ -204,10 +204,11 @@ function commandGroups(command: string, depth = 0, inScript = false): string[][]
       for (const item of heredocs.splice(0)) {
         const body = readHeredoc(source, i, item, false);
         // Line by line, so a quote in prose cannot swallow the next command. A body
-        // that may run is also read whole, to follow its multi-line strings. Without
-        // its delimiter, the plain split below does that.
+        // that may run is also read whole, to follow its multi-line strings. Nested
+        // ones without a delimiter each reach to the end, so only the first are.
         for (const line of joinContinued(body.lines)) addNested(commandGroups(line, depth + 1));
-        if (runs && body.closed) addNested(commandGroups(body.lines.join("\n"), depth + 1));
+        if (runs && (body.closed || depth < 2))
+          addNested(commandGroups(body.lines.join("\n"), depth + 1));
         lost ||= !body.closed;
         i = body.end;
       }

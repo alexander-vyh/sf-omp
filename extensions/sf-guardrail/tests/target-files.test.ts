@@ -4,7 +4,8 @@
  * file gives it: an environment file it loads, or the default of the project it
  * enters. It is also judged by the saved default once the environment lets go.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -125,6 +126,38 @@ describe("a target that comes from a file", () => {
   });
 });
 
+describe("a path that cannot be read", () => {
+  it("never stops the call", async () => {
+    const at = (name: string) => path.join(root, "app", name);
+    symlinkSync("loop.env", at("loop.env"));
+    mkdirSync(path.join(root, "looping"));
+    symlinkSync(".envrc", path.join(root, "looping/.envrc"));
+    writeFileSync(at("binary.env"), Buffer.from([0, 255, 254, 10]));
+    execFileSync("mkfifo", [at("pipe.env")]);
+    for (const command of [
+      ". /dev/null",
+      "source sfdx-project.json/x",
+      `source loop.env && ${WRITE}`,
+      `source pipe.env && ${WRITE}`,
+      `source binary.env && ${WRITE}`,
+      "source $'a\\0b'",
+      `cd "$(python3 -c '${"x".repeat(300)}')" && ls`,
+      `eval "$(ssh-agent -s)" && grep -E '${"pattern|".repeat(60)}' app.log`,
+    ]) {
+      await expect(evaluate(command), command).resolves.toBeUndefined();
+    }
+    await expect(evaluate("sf org list", { from: "looping" })).resolves.toBeUndefined();
+    await expect(evaluate(`cd x && ${WRITE}`, { from: "missing" })).resolves.toBeUndefined();
+  });
+
+  it("is looked for in reasonable time", async () => {
+    const started = performance.now();
+    await evaluate("export An=1;".repeat(40_000));
+    await evaluate("export ".repeat(40_000));
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
 describe("the default org of another project", () => {
   it.each([
     `cd ../live && ${WRITE}`,
@@ -166,6 +199,7 @@ describe("a target that OMP itself was started with", () => {
     `env -u SF_TARGET_ORG ${WRITE}`,
     `env --unset=SF_TARGET_ORG ${WRITE}`,
     `env -i HOME=/root ${WRITE}`,
+    `export -n SF_TARGET_ORG; ${WRITE}`,
   ])("lets the saved default through after %s", async (command) => {
     globalDefault = "Prod";
     vi.stubEnv("SF_TARGET_ORG", "Dev");
@@ -173,6 +207,13 @@ describe("a target that OMP itself was started with", () => {
     expect(await evaluate(command, { from: "plain" })).toMatchObject({ orgAlias: "Prod" });
     globalDefault = "Dev";
     expect(await evaluate(command, { from: "plain" })).toBeUndefined();
+  });
+
+  it("lets the default of another project through", async () => {
+    vi.stubEnv("SF_TARGET_ORG", "Dev");
+    expect(await evaluate(`unset SF_TARGET_ORG; cd ../live && ${WRITE}`)).toMatchObject({
+      orgAlias: "Prod",
+    });
   });
 
   it("does the same in an eval cell", async () => {

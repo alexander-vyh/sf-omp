@@ -123,6 +123,34 @@ describe("a target set earlier in the same call", () => {
   });
 });
 
+describe("a bare `--` in a Salesforce command", () => {
+  const rest = WRITE.slice(3);
+  it.each([
+    `npm exec sf -- ${rest}`,
+    `npx sf -- ${rest}`,
+    `npx --yes @salesforce/cli -- ${rest}`,
+    `${WRITE} --`,
+    `sf data delete record -s Account -i 001 -- env`,
+  ])("keeps the target of %s", async (command) => {
+    expect(await evaluate("bash", `export SF_TARGET_ORG=Prod && ${command}`)).toMatchObject({
+      orgAlias: "Prod",
+    });
+    expect(await evaluate("bash", `SF_TARGET_ORG=Prod ${command}`)).toMatchObject({
+      orgAlias: "Prod",
+    });
+    expect(await evaluate("bash", command)).toBeUndefined();
+  });
+
+  it("keeps the current spelling of an old command id", async () => {
+    for (const command of [
+      "sfdx force:data:record:delete -u Prod -s Account -i 001 --",
+      "sf data:delete:record -o Prod -s Account -i 001 --",
+    ]) {
+      expect(await evaluate("bash", command), command).toMatchObject({ orgAlias: "Prod" });
+    }
+  });
+});
+
 describe("a write behind a less common launcher", () => {
   const PROD = `${WRITE} -o Prod`;
   it.each([
@@ -175,6 +203,7 @@ describe("a write behind a less common launcher", () => {
       "git log -- sf",
       "op read op://vault/sf/token",
       `tmux new-session -d 'sf org list'`,
+      `docker run --rm img sh -c "rm -rf /tmp/x"`,
       `rg -- '${PROD}' docs`,
       "$EDITOR project/data.md",
     ]) {
@@ -396,6 +425,25 @@ describe("a target set by an earlier call", () => {
     expect(await run("bash", remove)).toBeDefined();
   });
 
+  it("does not extend an approval to a launcher that may run elsewhere", async () => {
+    const { run } = session("session");
+    const remove = "sf org delete sandbox -o Prod --no-prompt";
+    expect(await run("bash", remove)).toBeDefined();
+    expect(await run("bash", remove)).toBeUndefined();
+    expect(await run("bash", `kubectl exec pod -- ${remove}`)).toBeDefined();
+    expect(await run("bash", `docker exec app ${WRITE} -o Prod`)).toBeDefined();
+    expect(await run("bash", `docker exec app ${WRITE} -o Prod`)).toBeUndefined();
+    expect(await run("bash", `${WRITE} -o Prod`)).toBeDefined();
+    expect(await run("bash", `${WRITE} -o Prod; docker exec other ${WRITE} -o Prod`)).toBeDefined();
+  });
+
+  it("does not take a target that a launcher sets on another machine", async () => {
+    const { run } = session();
+    await run("bash", "ssh host 'export SF_TARGET_ORG=Prod; sf org list'");
+    expect(await run("bash", WRITE)).toBeUndefined();
+    expect(await run("bash", `ssh host 'export SF_TARGET_ORG=Prod; ${WRITE}'`)).toContain("Prod");
+  });
+
   it("ignores a call without input", async () => {
     const { judge } = session();
     await expect(judge("bash", undefined as never)).resolves.toBeDefined();
@@ -442,6 +490,7 @@ describe("a target set by an earlier call", () => {
     'note = """\nos.environ.pop("SF_TARGET_ORG", None)\n"""',
     'os.unsetenv("SF_TARGET_ORG")',
     "if (done) {\ndelete process.env.SF_TARGET_ORG;\n}",
+    "if (done) return;\ndelete process.env.SF_TARGET_ORG;",
   ])("is not cleared by an eval cell that may leave it: %s", async (cell) => {
     const { run } = session();
     await run("eval", 'os.environ["SF_TARGET_ORG"] = "Prod"');
