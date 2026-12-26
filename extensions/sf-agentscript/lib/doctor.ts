@@ -258,32 +258,14 @@ async function fetchLatestNpmVersion(packageName: string): Promise<string | unde
 }
 
 async function readInstalledPackageVersion(packageName: string): Promise<string | undefined> {
-  try {
-    const resolved = await import.meta.resolve(packageName);
-    const start = fileURLToPath(resolved);
-    const packageJson = await findNearestPackageJson(path.dirname(start));
-    if (!packageJson) return undefined;
-    const fs = await import("node:fs/promises");
-    const raw = await fs.readFile(packageJson, "utf8");
-    const parsed = JSON.parse(raw) as { version?: string };
-    return parsed.version;
-  } catch {
-    return undefined;
-  }
-}
-
-async function findNearestPackageJson(startDir: string): Promise<string | undefined> {
   const fs = await import("node:fs/promises");
-  let current = startDir;
-  for (;;) {
-    const candidate = path.join(current, "package.json");
+  // Look where npm installs it: the compiled OMP host cannot resolve a bare package name.
+  for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
+    const packageJson = path.join(dir, "node_modules", packageName, "package.json");
     try {
-      await fs.access(candidate, constants.R_OK);
-      return candidate;
+      return (JSON.parse(await fs.readFile(packageJson, "utf8")) as { version?: string }).version;
     } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return undefined;
-      current = parent;
+      if (dir === path.dirname(dir)) return undefined;
     }
   }
 }
