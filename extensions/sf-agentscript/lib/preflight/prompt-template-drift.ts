@@ -95,7 +95,7 @@ export async function checkPromptTemplateDrift(
       if (identifier === org.active_version_identifier && localHash !== org.content_sha256) {
         result.warnings.push({
           name,
-          detail: `Prompt Template '${name}': content differs but active version unchanged. Bump the versionIdentifier and matching activeVersionIdentifier, or check the deployment/activation path (including enableEinsteinGPTDeployPromptTemplatesAsActive).`,
+          detail: `Prompt Template '${name}': content differs but active version unchanged. Salesforce ignores new text for a published version, although the deploy succeeds. Give the changed text a new versionIdentifier and set activeVersionIdentifier to it.`,
         });
       }
     } catch {

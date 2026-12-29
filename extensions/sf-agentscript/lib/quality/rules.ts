@@ -1,16 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** Rule evaluators over stable Agent Script quality facts. */
 import { graphlib } from "@dagrejs/dagre";
+import type { AstRoot, LintPass, PassStore } from "@sf-agentscript/language";
 import {
   attachDiagnostic,
   decomposeAtMemberExpression,
   findSuggestion,
   inferExpressionType,
-  type AstRoot,
-  type LintPass,
-  type PassStore,
   storeKey,
-} from "@sf-agentscript/language";
+} from "../language.ts";
 import { qualityRuleById, type AgentScriptQualityRuleId } from "./catalog.ts";
 import {
   actionForInvocation,

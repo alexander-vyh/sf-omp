@@ -1,16 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** SF Pi-owned AST hardening diagnostics not yet owned by the official dialect. */
 import { agentforceSchemaContext } from "@sf-agentscript/agentforce";
+import type { AstRoot, LintPass, SchemaContext } from "@sf-agentscript/language";
 import {
   LintEngine,
   attachDiagnostic,
   decomposeAtMemberExpression,
   isNamedMap,
   storeKey,
-  type AstRoot,
-  type LintPass,
-  type SchemaContext,
-} from "@sf-agentscript/language";
+} from "./language.ts";
 import type { AgentScriptDiagnostic, AgentScriptRange } from "./types.ts";
 
 const SOURCE = "sf-agentscript-local";

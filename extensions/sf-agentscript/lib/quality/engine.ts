@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** Native Agent Script quality analysis over the official Agentforce AST. */
 import { parse, agentforceSchemaContext } from "@sf-agentscript/agentforce";
-import { LintEngine, type AstRoot, type SchemaContext } from "@sf-agentscript/language";
+import type { AstRoot, SchemaContext } from "@sf-agentscript/language";
+import { LintEngine } from "../language.ts";
 import {
   AGENT_SCRIPT_QUALITY_RULES,
   isAgentScriptQualityRuleId,

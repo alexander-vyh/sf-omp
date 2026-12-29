@@ -1,10 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** Stable facts derived from the official Agent Script AST for quality rules. */
-import {
-  decomposeAtMemberExpression,
-  isNamedMap,
-  walkAstExpressions,
-} from "@sf-agentscript/language";
+import { decomposeAtMemberExpression, isNamedMap, walkAstExpressions } from "../language.ts";
 import type {
   QualityAction,
   QualityAstNode,

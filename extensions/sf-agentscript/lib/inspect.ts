@@ -80,8 +80,7 @@ export async function inspectSource(
     (diagnostic) => diagnostic.severity === 1,
   ).length;
 
-  const { decomposeAtMemberExpression, walkAstExpressions } =
-    await import("@sf-agentscript/language");
+  const { decomposeAtMemberExpression, walkAstExpressions } = await import("./language.ts");
   return projectInspectStructure({
     ast: analysis.documentState.ast,
     dialect: analysis.dialect,

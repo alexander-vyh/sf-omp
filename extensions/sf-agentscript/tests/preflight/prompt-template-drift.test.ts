@@ -60,7 +60,9 @@ describe("prompt template content drift", () => {
         detail: expect.stringContaining("content differs but active version unchanged"),
       }),
     ]);
-    expect(result.warnings[0].detail).toMatch(/bump.*identifier.*activation/i);
+    expect(result.warnings[0].detail).toMatch(
+      /deploy succeeds.*new versionIdentifier.*activeVersionIdentifier/i,
+    );
     expect(result.unverifiable).toEqual([]);
     expect(read).toHaveBeenCalledWith("GenAiPromptTemplate", ["Example_Reply"]);
     expect(JSON.stringify(result)).not.toContain("Edited reply.");
