@@ -124,8 +124,8 @@ describe("blockedTools", () => {
     expect(blockedTools("noAccess")).toContain("bash");
   });
 
-  it("readOnly blocks only write/edit", () => {
-    expect(blockedTools("readOnly")).toEqual(["write", "edit"]);
+  it("readOnly blocks only tools that change files", () => {
+    expect(blockedTools("readOnly")).toEqual(["write", "edit", "ast_edit"]);
   });
 
   it("none blocks nothing", () => {

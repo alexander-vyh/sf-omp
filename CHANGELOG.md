@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - SF Guardrail now checks every risky command in a shell call and approves them together. It also reads commit messages, comments and `eval` cells more reliably.
 - SF Guardrail resolves the target org of a command that names none from earlier commands too, and says so in the prompt. It also sees through more launchers, such as `caffeinate`, `pnpm dlx`, `env -S` and `find -exec`.
 - SF Guardrail also takes the target org from environment files, `.envrc`, and the default of a project that a command enters. It follows background calls to their end, keeps the environments of `eval` apart, reads scripts in every kind of heredoc, and sees through launchers such as `env $(cat .env)`, `direnv exec`, `op run --` and `ssh`.
+- Fixed how extensions find the files of an OMP `edit`, which names them in its text. SF Guardrail did not apply its protected-file rules to those edits, nor to `.env:1-20` or a list of paths, and Agent Script, LSP, Code Analyzer, Flow and Apex did not check the edited files.
 
 ### Full SF Pi parity in OMP
 

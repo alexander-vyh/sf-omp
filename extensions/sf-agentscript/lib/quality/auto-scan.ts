@@ -6,6 +6,7 @@ import type {
   ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import { nativeUi } from "../../../../lib/common/ui-rows.ts";
+import { filesChangedBy } from "../../../../lib/common/tool-files.ts";
 import { getAgentScriptAnalysis } from "../analysis-snapshot.ts";
 import { isAgentScriptFile, resolveToolPath } from "../file-classify.ts";
 import { readEffectiveAgentScriptQualitySettings } from "./settings.ts";
@@ -131,11 +132,10 @@ export function registerDeferredAgentScriptQuality(
 }
 
 function collectFile(event: ToolResultEvent, ctx: ExtensionContext, pending: Set<string>): void {
-  if (event.isError || (event.toolName !== "edit" && event.toolName !== "write")) return;
-  const rawPath = event.input?.path;
-  if (typeof rawPath !== "string" || rawPath.trim() === "") return;
-  const file = resolveToolPath(rawPath, ctx.cwd);
-  if (isAgentScriptFile(file)) pending.add(file);
+  for (const changed of filesChangedBy(event)) {
+    const file = resolveToolPath(changed, ctx.cwd);
+    if (isAgentScriptFile(file)) pending.add(file);
+  }
 }
 
 async function runFile(file: string): Promise<AgentScriptQualityResult> {

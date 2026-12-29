@@ -5,12 +5,30 @@
  * Evaluates file Safety Subjects against configured policy rules and returns a
  * Guardrail Decision when the matching protection blocks the current tool.
  */
+import { combineDecisions } from "./combined-decision.ts";
 import { fingerprintPath } from "./fingerprint.ts";
 import { blockedTools, matchPath } from "./policies.ts";
 import { behaviorToAction, resolveRuleBehavior } from "./rule-behavior.ts";
 import type { ClassifiedDecision, FileSafetySubject, GuardrailConfig } from "./types.ts";
 
 export function evaluateFilePolicy(
+  subject: FileSafetySubject,
+  cwd: string,
+  config: GuardrailConfig,
+): ClassifiedDecision | undefined {
+  const decisions: ClassifiedDecision[] = [];
+  for (const spellings of subject.files ?? [[subject.path]]) {
+    for (const path of spellings) {
+      const decision = evaluatePath({ ...subject, path }, cwd, config);
+      if (!decision) continue;
+      decisions.push(decision);
+      break;
+    }
+  }
+  return combineDecisions(decisions);
+}
+
+function evaluatePath(
   subject: FileSafetySubject,
   cwd: string,
   config: GuardrailConfig,

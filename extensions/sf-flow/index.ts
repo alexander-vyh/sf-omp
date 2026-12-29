@@ -29,6 +29,7 @@ import {
   getFirstTokenCompletionsFromActions,
   type SfPiCommandAction,
 } from "../../lib/common/command-actions.ts";
+import { extendResultPerFile } from "../../lib/common/tool-files.ts";
 import type { InfoPanelSeverity } from "../../lib/common/info-panel.ts";
 import { openExtensionInManager } from "../../lib/common/manager-deep-link.ts";
 import { requirePiVersion } from "../../lib/common/pi-compat.ts";
@@ -81,7 +82,9 @@ export default function (pi: ExtensionAPI) {
   });
   pi.on("tool_result", async (event, ctx) => {
     captureFlowTopology(event, pendingTopologies);
-    return handleToolResult(event, ctx, repairState);
+    return extendResultPerFile(event, (current, file) =>
+      handleToolResult(current, file, ctx, repairState),
+    );
   });
   // OMP final-message rewrites are awaited; message_end is observation-only.
   const omp = pi as unknown as {
@@ -196,15 +199,14 @@ function topologyMarkdown(topology: PendingFlowTopology): string {
 
 async function handleToolResult(
   event: ToolResultEvent,
+  file: string,
   ctx: ExtensionContext,
   repairState: FlowRepairLoopState,
 ) {
-  if (event.isError || (event.toolName !== "write" && event.toolName !== "edit")) return undefined;
-  const input = event.input as { path?: unknown };
-  if (typeof input.path !== "string" || !isFlowFile(input.path)) return undefined;
+  if (!isFlowFile(file)) return undefined;
   try {
-    const analysis = await analyzeFlowFile(input.path, ctx.cwd, { profile: "generation" });
-    const repair = advanceRepairLoop(repairState, input.path, analysis.findings);
+    const analysis = await analyzeFlowFile(file, ctx.cwd, { profile: "generation" });
+    const repair = advanceRepairLoop(repairState, file, analysis.findings);
     if (repair.status === "clean") return undefined;
     const visible = repair.actionable.slice(0, 8);
     const text = [

@@ -13,6 +13,7 @@ import type {
   ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { ExecFn } from "../../../lib/common/sf-environment/detect.ts";
+import { filesChangedBy } from "../../../lib/common/tool-files.ts";
 import { runApexGuru } from "./apexguru.ts";
 import { buildAutoScanFollowUp } from "./auto-scan-followup.ts";
 import { type AutoScanGroup, planAutoScanGroups } from "./auto-scan-plan.ts";
@@ -350,12 +351,10 @@ function collectChangedFile(
   ctx: ExtensionContext,
   pendingFiles: Set<string>,
 ): void {
-  if (event.isError || (event.toolName !== "write" && event.toolName !== "edit")) return;
-  const rawPath = event.input?.path;
-  if (typeof rawPath !== "string" || !rawPath.trim()) return;
-  const filePath = path.resolve(ctx.cwd, rawPath);
-  if (!classifyCodeAnalyzerTarget(filePath)) return;
-  pendingFiles.add(filePath);
+  for (const changed of filesChangedBy(event)) {
+    const filePath = path.resolve(ctx.cwd, changed);
+    if (classifyCodeAnalyzerTarget(filePath)) pendingFiles.add(filePath);
+  }
 }
 
 function violationSignature(

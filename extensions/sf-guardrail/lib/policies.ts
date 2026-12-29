@@ -96,9 +96,9 @@ function strongerThan(a: ProtectionLevel, b: ProtectionLevel): boolean {
 export function blockedTools(level: ProtectionLevel): string[] {
   switch (level) {
     case "noAccess":
-      return ["read", "write", "edit", "bash", "grep", "find", "ls"];
+      return ["read", "write", "edit", "ast_edit", "bash", "grep", "find", "ls"];
     case "readOnly":
-      return ["write", "edit"];
+      return ["write", "edit", "ast_edit"];
     default:
       return [];
   }

@@ -31,7 +31,7 @@ import type {
   ExtensionContext,
   ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
-import { isEditToolResult, isWriteToolResult } from "@earendil-works/pi-coding-agent";
+import { extendResultPerFile } from "../../lib/common/tool-files.ts";
 import { getLspDiagnosticsForFile, doctorLsp, shutdownLspClients } from "./lib/lsp-client.ts";
 import { getSfLspLanguageForFile, resolveToolPath } from "./lib/file-classify.ts";
 import {
@@ -292,19 +292,18 @@ export default function sfLspExtension(pi: ExtensionAPI) {
   // ==========================================================================================
 
   function registerToolResultHook(pi: ExtensionAPI): void {
-    pi.on("tool_result", async (event, ctx) => {
-      return await handleToolResult(pi, event, ctx);
-    });
+    pi.on("tool_result", (event, ctx) =>
+      extendResultPerFile(event, (current, file) => handleToolResult(pi, current, file, ctx)),
+    );
   }
 
-  async function handleToolResult(pi: ExtensionAPI, event: ToolResultEvent, ctx: ExtensionContext) {
-    if (event.isError) return undefined;
-    if (!isEditToolResult(event) && !isWriteToolResult(event)) return undefined;
-
-    const rawPath = event?.input?.path;
-    if (typeof rawPath !== "string" || rawPath.trim() === "") return undefined;
-
-    const filePath = resolveToolPath(rawPath, ctx.cwd);
+  async function handleToolResult(
+    pi: ExtensionAPI,
+    event: ToolResultEvent,
+    file: string,
+    ctx: ExtensionContext,
+  ) {
+    const filePath = resolveToolPath(file, ctx.cwd);
     const language = getSfLspLanguageForFile(filePath);
     if (!language) return undefined;
 
