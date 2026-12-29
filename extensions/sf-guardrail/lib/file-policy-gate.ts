@@ -16,9 +16,15 @@ export function evaluateFilePolicy(
   cwd: string,
   config: GuardrailConfig,
 ): ClassifiedDecision | undefined {
-  const decisions = (subject.paths ?? [subject.path]).flatMap(
-    (path) => evaluatePath({ ...subject, path }, cwd, config) ?? [],
-  );
+  const decisions: ClassifiedDecision[] = [];
+  for (const spellings of subject.files ?? [[subject.path]]) {
+    for (const path of spellings) {
+      const decision = evaluatePath({ ...subject, path }, cwd, config);
+      if (!decision) continue;
+      decisions.push(decision);
+      break;
+    }
+  }
   return combineDecisions(decisions);
 }
 

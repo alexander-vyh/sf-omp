@@ -12,7 +12,7 @@ fail-closed behavior, session approval memory, and audit path:
 - **Policies** protect files as no-access, read-only, or explicit no-op. They cover
   every file that a file tool call names, including the ones inside the text of an
   `edit`, a path list, and `.env:1-20`. They do not cover shell commands such as
-  `cat .env`.
+  `cat .env`, or a search pattern that only happens to match, such as `**/.en*`.
 - **Command gate** structurally matches dangerous commands, including commands
   later in shell chains and scripts.
 - **Org-aware gate** applies production-level policy after resolving the target

@@ -17,9 +17,11 @@ interface FileToolCall {
 
 /** Files that a call names, before it runs. */
 export function filesNamedBy({ toolName, input }: FileToolCall): string[] {
-  const { path, input: text } = (input ?? {}) as { path?: unknown; input?: unknown };
-  if (typeof path === "string" && path.trim() !== "") return [path];
-  return toolName === "edit" && typeof text === "string" ? [...getEditInputPaths(text)] : [];
+  const { path, paths, input: text } = (input ?? {}) as Record<string, unknown>;
+  // Which field counts depends on the tool and OMP version, so report them all.
+  const fields = [path, ...(Array.isArray(paths) ? paths : [paths])].filter(isPath);
+  const inText = toolName === "edit" && typeof text === "string" ? getEditInputPaths(text) : [];
+  return [...new Set([...fields, ...inText])];
 }
 
 /** Files that a finished `write` or `edit` changed. */
@@ -30,10 +32,14 @@ export function filesChangedBy(event: FileToolCall): string[] {
     perFileResults?: Array<{ path?: unknown; isError?: boolean }>;
   };
   const listed = Array.isArray(perFileResults)
-    ? perFileResults.filter((file) => !file.isError).map((file) => file.path)
+    ? perFileResults.filter((file) => !file?.isError).map((file) => file?.path)
     : [path];
-  const changed = listed.filter((file) => typeof file === "string" && file.trim() !== "");
-  return changed.length > 0 ? [...new Set(changed as string[])] : filesNamedBy(event);
+  const changed = listed.filter(isPath);
+  return changed.length > 0 ? [...new Set(changed)] : filesNamedBy(event);
+}
+
+function isPath(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
 }
 
 /**

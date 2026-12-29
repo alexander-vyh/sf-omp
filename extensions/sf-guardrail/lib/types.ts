@@ -124,8 +124,8 @@ export interface FileSafetySubject {
   kind: "file";
   toolName: string;
   path: string;
-  /** All candidates, when the call may touch more than `path`. */
-  paths?: readonly string[];
+  /** All files that the call may touch, each with the ways to spell it, unless `path` is all. */
+  files?: readonly (readonly string[])[];
 }
 
 export interface ShellCommandSafetySubject {
