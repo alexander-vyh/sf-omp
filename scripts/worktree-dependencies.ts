@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { sharedRuntimeRoot } from "../lib/common/runtime-root.ts";
 
@@ -36,7 +36,21 @@ export function ensureWorktreeDependencies(checkout: string): string {
   const insidePrimary =
     !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`);
   const shared = path.join(primary, "node_modules");
-  if (insidePrimary && hasBun(shared) && matchingInputs(checkout, primary)) return shared;
+  if (insidePrimary && hasBun(shared) && matchingInputs(checkout, primary)) {
+    // Skipping npm's prepare also skips Husky's ignored shims. Copy them so
+    // Git still dispatches to this worktree's tracked hooks.
+    const hooks = path.join(checkout, ".husky");
+    const shims = path.join(hooks, "_");
+    const primaryShims = path.join(primary, ".husky", "_");
+    if (
+      existsSync(hooks) &&
+      !lstatSync(shims, { throwIfNoEntry: false }) &&
+      existsSync(primaryShims)
+    ) {
+      cpSync(primaryShims, shims, { recursive: true, force: false });
+    }
+    return shared;
+  }
 
   const installed = spawnSync("npm", ["ci", "--prefix", checkout, "--no-audit", "--no-fund"], {
     cwd: checkout,

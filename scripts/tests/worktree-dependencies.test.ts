@@ -116,6 +116,26 @@ writeFileSync(path.join(bin, "bun.exe"), "#!/bin/sh\\necho 1.0.0\\n", { mode: 0o
     expect(installs()).toEqual([]);
   });
 
+  it("keeps Git hooks running the worktree's scripts without a private install", () => {
+    git("config", "core.hooksPath", ".husky/_");
+    mkdirSync(path.join(primary, ".husky/_"), { recursive: true });
+    writeFileSync(
+      path.join(primary, ".husky/_/pre-commit"),
+      "#!/bin/sh\nexec sh .husky/pre-commit\n",
+      { mode: 0o755 },
+    );
+    mkdirSync(path.join(branch, ".husky"));
+    writeFileSync(path.join(branch, ".husky/pre-commit"), "printf worktree > hook-ran\n");
+    const before = snapshot(primary);
+
+    expect(ensureWorktreeDependencies(branch)).toBe(path.join(primary, "node_modules"));
+    git("-C", branch, "hook", "run", "pre-commit");
+    expect(readFileSync(path.join(branch, "hook-ran"), "utf8")).toBe("worktree");
+    expect(existsSync(path.join(branch, "node_modules"))).toBe(false);
+    expect(installs()).toEqual([]);
+    expect(snapshot(primary)).toEqual(before);
+  });
+
   it("borrows when the primary has no .npmrc and neither does the branch", () => {
     rmSync(path.join(primary, ".npmrc"));
     rmSync(path.join(branch, ".npmrc"));
