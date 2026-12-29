@@ -21,8 +21,9 @@ export interface GlobalAuthConnection {
 /** Resolve native global auth without importing Bun-only modules into Node. */
 export async function connectGlobalAuth(
   environment: NodeJS.ProcessEnv = process.env,
+  dependencies?: string,
 ): Promise<GlobalAuthConnection> {
-  const bun = localBunExecutable();
+  const bun = localBunExecutable(dependencies);
   const cache = path.join(RUNTIME, "cache");
   const helperEnvironment: NodeJS.ProcessEnv = {
     ...environment,

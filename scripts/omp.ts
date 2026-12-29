@@ -4,6 +4,7 @@ import path from "node:path";
 import { findNativeOmp } from "./native-omp.ts";
 import { connectGlobalAuth } from "./omp-auth.ts";
 import { ROOT, runtimeEnvironment } from "./omp-runtime.ts";
+import { ensureWorktreeDependencies } from "./worktree-dependencies.ts";
 
 let child: ChildProcess | undefined;
 let auth: Awaited<ReturnType<typeof connectGlobalAuth>> | undefined;
@@ -33,8 +34,12 @@ try {
   if (args[0] === "update" || (args.length === 1 && args[0] === "--version")) {
     environment = { ...process.env, PATH: native.searchPath };
   } else {
+    const dependencies = ensureWorktreeDependencies(ROOT);
     const runtime = runtimeEnvironment();
-    auth = await connectGlobalAuth();
+    if (dependencies !== path.join(ROOT, "node_modules")) {
+      runtime.PATH = `${path.join(dependencies, ".bin")}${path.delimiter}${runtime.PATH}`;
+    }
+    auth = await connectGlobalAuth(process.env, dependencies);
     childArgs = ["--no-extensions", "-e", ROOT, ...auth.args, ...args];
     environment = {
       ...runtime,

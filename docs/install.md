@@ -64,8 +64,18 @@ puts `tools/bin` first on PATH. Here and in subdirectories, `omp` invokes native
 OMP with Salesforce extensions and settings, keeping the current working
 directory and arguments. Leaving the checkout restores plain native invocation.
 A linked Git worktree runs its own extension code with the main checkout's
-settings, sessions, and toolchains. Run `npm ci` and `direnv allow .` there too;
-until you allow it, `omp` there starts plain native OMP.
+settings, sessions, and toolchains. Worktrees inside the main checkout (for
+example, Orca's `.worktrees/`) also reuse its installed dependencies for OMP
+when `package.json`, `package-lock.json`, and `.npmrc` match. Otherwise, the
+first launch installs dependencies in the worktree.
+There's no `node_modules` symlink: `npm ci` in the worktree installs its own
+copy, which OMP uses instead. Run `npm ci` there if you need a private install
+for development commands.
+
+Run `direnv allow .` in the worktree too; until you allow it, `omp` there starts
+plain native OMP. In Orca, remove any unconditional `npm ci` worktree setup
+hook. To prepare dependencies before the first session, use
+`node scripts/worktree-dependencies.ts` as the setup command instead.
 
 From an existing Salesforce project, keep that project as the working directory:
 

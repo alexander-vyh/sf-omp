@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### SF OMP integration
 
+- Linked worktrees under the main checkout now start OMP with their own extension code and reuse its installed dependencies when the package inputs match, without linking `node_modules`. Other worktrees install their own copy.
 - Ported the Salesforce extension suite to native OMP 19.2.1. Launchers use the same installed binary as a plain shell, so `omp update` upgrades it without changing either Git checkout. Salesforce extensions load from the root manifest, while settings, profiles, sessions, and native caches stay under `.runtime/`. Removed the old pinned-runtime loader patch.
 - Moved the pinned OMP host to 19.3.0 (pi-ai, pi-coding-agent, pi-tui, pi-utils), now the minimum supported version. The shared field painter supplies OMP's new `spinnerInterval`, theme test fixtures pass the new `emoji`/`styledUnderlines` terminal capabilities, and the parity and Instruction Surface baselines were re-measured on 19.3.0 (SF OMP hidden context 9970 → 9816 chars). The OSV ignore for zod 3.25.76 is gone because OMP 19.3.0's chromium-bidi no longer pulls in zod 3.
 - Ported AgentScript/Code Analyzer settle hooks, Flow final-message rewriting, Brain prompt injection, human-only widgets, canonical session projection, and asynchronous native skill configuration/loading.

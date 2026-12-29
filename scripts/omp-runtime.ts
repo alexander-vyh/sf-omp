@@ -15,8 +15,8 @@ export const RUNTIME = sharedRuntimeRoot(ROOT);
 export const OMP_VERSION = packageManifest.devDependencies["@oh-my-pi/pi-coding-agent"];
 
 /** Keep the Bun-only auth helper and npm proofs independent of PATH. */
-export function localBunExecutable(): string {
-  const bun = path.join(ROOT, "node_modules", "bun", "bin", "bun.exe");
+export function localBunExecutable(dependencies = path.join(ROOT, "node_modules")): string {
+  const bun = path.join(dependencies, "bun", "bin", "bun.exe");
   if (!existsSync(bun)) {
     throw new Error("Repository-local Bun is missing. Run npm install, then npm rebuild bun.");
   }

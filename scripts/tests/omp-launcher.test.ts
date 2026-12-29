@@ -4,8 +4,10 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -21,6 +23,36 @@ const checkout = fileURLToPath(new URL("../..", import.meta.url));
 const nodeDirectory = path.dirname(
   execFileSync("/usr/bin/which", ["node"], { encoding: "utf8" }).trim(),
 );
+
+/** Launcher sources every checkout runs from its own tree. */
+const LAUNCHER_FILES = [
+  "tools/bin/omp",
+  "scripts/native-omp.ts",
+  "scripts/omp.ts",
+  "scripts/omp-auth.ts",
+  "scripts/omp-auth-broker.ts",
+  "scripts/omp-runtime.ts",
+  "scripts/worktree-dependencies.ts",
+  "lib/common/runtime-root.ts",
+  "package.json",
+];
+const DEPENDENCIES = ["bun", "@oh-my-pi/pi-ai", "@oh-my-pi/pi-utils", "@oh-my-pi/pi-coding-agent"];
+
+/** Every entry below `directory` with its mtime, so any write or new file shows up. */
+function snapshot(directory: string): string[] {
+  const entries: string[] = [];
+  const visit = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (current === directory && [".git", ".runtime", ".worktrees"].includes(entry.name))
+        continue;
+      const full = path.join(current, entry.name);
+      entries.push(`${path.relative(directory, full)}:${lstatSync(full).mtimeMs}`);
+      if (entry.isDirectory()) visit(full);
+    }
+  };
+  visit(directory);
+  return entries.sort();
+}
 
 describe("native OMP launcher", () => {
   let root: string;
@@ -50,26 +82,12 @@ describe("native OMP launcher", () => {
     ]) {
       mkdirSync(dir, { recursive: true });
     }
-    for (const file of [
-      "tools/bin/omp",
-      "scripts/native-omp.ts",
-      "scripts/omp.ts",
-      "scripts/omp-auth.ts",
-      "scripts/omp-auth-broker.ts",
-      "scripts/omp-runtime.ts",
-      "lib/common/runtime-root.ts",
-      "package.json",
-    ]) {
+    for (const file of LAUNCHER_FILES) {
       copyFileSync(path.join(checkout, file), path.join(checkoutFixture, file));
     }
     chmodSync(path.join(shared, "omp"), 0o755);
     symlinkSync("../../../sf-omp/tools/bin/omp", path.join(consumer, "omp"));
-    for (const dep of [
-      "bun",
-      "@oh-my-pi/pi-ai",
-      "@oh-my-pi/pi-utils",
-      "@oh-my-pi/pi-coding-agent",
-    ]) {
+    for (const dep of DEPENDENCIES) {
       symlinkSync(path.join(checkout, "node_modules", dep), path.join(modules, dep), "dir");
     }
     symlinkSync("../@oh-my-pi/pi-coding-agent/dist/cli.js", path.join(npmBin, "omp"));
@@ -80,6 +98,8 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, writeFileSync } = require("node:fs");
 const versionFile = __dirname + "/version";
 const args = process.argv.slice(2);
+// Side channel so launch output (and existing expectations) stay unchanged.
+writeFileSync(__dirname + "/path.txt", process.env.PATH ?? "");
 if (args.length === 1 && args[0] === "update") writeFileSync(versionFile, "99.2.0");
 const version = readFileSync(versionFile, "utf8");
 const config = args.indexOf("--config");
@@ -118,6 +138,25 @@ if (args.includes("--force")) process.exitCode = 42;
 
   function git(...args: string[]) {
     return execFileSync("git", ["-C", checkoutFixture, ...args], { env, encoding: "utf8" });
+  }
+
+  /** The agent database the auth helper opens; created once with the primary's own Bun. */
+  function createAgentDatabase() {
+    execFileSync(
+      path.join(checkout, "node_modules/bun/bin/bun.exe"),
+      [
+        "-e",
+        `import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
+import { getAgentDbPath } from "@oh-my-pi/pi-utils";
+const db = getAgentDbPath();
+mkdirSync(dirname(db), { recursive: true, mode: 0o700 });
+const store = await SqliteAuthCredentialStore.open(db);
+store.close();`,
+      ],
+      { cwd: checkoutFixture, env },
+    );
   }
 
   it.each(["--check", "--canary", "--stable", "--plugins", "--help", "--force"])(
@@ -193,21 +232,7 @@ if (args.includes("--force")) process.exitCode = 42;
     writeFileSync(changed, "edited\n");
     writeFileSync(untracked, "untracked\n");
     const head = git("rev-parse", "HEAD");
-    execFileSync(
-      path.join(checkout, "node_modules/bun/bin/bun.exe"),
-      [
-        "-e",
-        `import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { SqliteAuthCredentialStore } from "@oh-my-pi/pi-ai";
-import { getAgentDbPath } from "@oh-my-pi/pi-utils";
-const db = getAgentDbPath();
-mkdirSync(dirname(db), { recursive: true, mode: 0o700 });
-const store = await SqliteAuthCredentialStore.open(db);
-store.close();`,
-      ],
-      { cwd: checkoutFixture, env },
-    );
+    createAgentDatabase();
     const status = git("status", "--porcelain");
     const shared = path.join(checkoutFixture, "tools/bin/omp");
 
@@ -247,4 +272,134 @@ store.close();`,
     // Six child processes (git, Bun SQLite, three launches) exceed Vitest's 5s
     // default on loaded CI runners; each launch keeps its own 5s bound.
   }, 30_000);
+
+  describe("dependencies in a linked Git worktree", () => {
+    let branch: string;
+    let npmCalls: string;
+    const modules = () => path.join(checkoutFixture, "node_modules");
+
+    beforeEach(() => {
+      // The primary checkout owns the manifest, lockfile, and .npmrc the branch starts from.
+      writeFileSync(path.join(checkoutFixture, "package-lock.json"), '{"lockfileVersion":3}\n');
+      writeFileSync(path.join(checkoutFixture, ".npmrc"), "legacy-peer-deps=true\n");
+      git("init", "-q", "-b", "main");
+      git("add", "package.json", "package-lock.json", ".npmrc");
+      git(
+        "-c",
+        "user.name=Launcher Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "Initial",
+      );
+      branch = path.join(checkoutFixture, ".worktrees", "sf-omp-branch");
+      git("worktree", "add", "-q", "-b", "feature", branch);
+      for (const file of LAUNCHER_FILES) {
+        mkdirSync(path.dirname(path.join(branch, file)), { recursive: true });
+        copyFileSync(path.join(checkout, file), path.join(branch, file));
+      }
+      chmodSync(path.join(branch, "tools/bin/omp"), 0o755);
+      createAgentDatabase();
+
+      // An offline npm that records where it ran and installs a minimal tree there.
+      npmCalls = path.join(root, "npm-calls.jsonl");
+      const npmDirectory = path.join(root, "fake-npm");
+      mkdirSync(npmDirectory);
+      writeFileSync(
+        path.join(npmDirectory, "npm"),
+        `#!/usr/bin/env node
+const { appendFileSync, mkdirSync, symlinkSync } = require("node:fs");
+const path = require("node:path");
+appendFileSync(${JSON.stringify(npmCalls)}, JSON.stringify({
+  cwd: process.cwd(),
+  args: process.argv.slice(2),
+}) + "\\n");
+const modules = path.join(process.cwd(), "node_modules");
+mkdirSync(path.join(modules, "@oh-my-pi"), { recursive: true });
+for (const dep of ${JSON.stringify(DEPENDENCIES)}) {
+  symlinkSync(path.join(${JSON.stringify(checkout)}, "node_modules", dep), path.join(modules, dep), "dir");
+}
+`,
+        { mode: 0o755 },
+      );
+      env.PATH = `${npmDirectory}${path.delimiter}${env.PATH}`;
+    });
+
+    const installs = () =>
+      existsSync(npmCalls)
+        ? readFileSync(npmCalls, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [];
+
+    it("borrows matching primary dependencies without a link and keeps branch code, cwd, and auth", () => {
+      const primaryTree = snapshot(checkoutFixture);
+
+      const result = launch(workspace, path.join(branch, "tools/bin/omp"), "--mode", "rpc");
+      expect(result.status, result.error?.message ?? result.stderr).toBe(0);
+      const invocation = JSON.parse(result.stdout);
+      expect(invocation).toMatchObject({
+        cwd: workspace,
+        ompOnPath: native,
+        // Settings and sessions are the primary's; the extension is the branch's own tree.
+        agentDir: path.join(checkoutFixture, ".runtime/omp/agent"),
+        authOverlay: { auth: { accountPolicies: [] } },
+      });
+      expect(invocation.args.slice(0, 3)).toEqual(["--no-extensions", "-e", branch]);
+
+      const childPath = readFileSync(path.join(path.dirname(native), "path.txt"), "utf8");
+      expect(childPath.split(path.delimiter)).toContain(path.join(modules(), ".bin"));
+      // Borrowed at runtime only: nothing is linked into or installed beside the branch.
+      expect(existsSync(path.join(branch, "node_modules"))).toBe(false);
+      expect(installs()).toEqual([]);
+      expect(snapshot(checkoutFixture)).toEqual(primaryTree);
+    }, 30_000);
+
+    it("installs privately in the branch when its lockfile differs, leaving the primary untouched", () => {
+      writeFileSync(
+        path.join(branch, "package-lock.json"),
+        '{"lockfileVersion":3,"packages":{}}\n',
+      );
+      const primaryTree = snapshot(checkoutFixture);
+
+      const result = launch(workspace, path.join(branch, "tools/bin/omp"), "--mode", "rpc");
+      expect(result.status, result.stderr).toBe(0);
+      expect(installs()).toEqual([
+        {
+          cwd: branch,
+          args: ["ci", "--prefix", branch, "--no-audit", "--no-fund"],
+        },
+      ]);
+      const privateModules = path.join(branch, "node_modules");
+      expect(lstatSync(privateModules).isDirectory()).toBe(true);
+      expect(lstatSync(privateModules).isSymbolicLink()).toBe(false);
+
+      const invocation = JSON.parse(result.stdout);
+      expect(invocation).toMatchObject({
+        cwd: workspace,
+        agentDir: path.join(checkoutFixture, ".runtime/omp/agent"),
+        authOverlay: { auth: { accountPolicies: [] } },
+      });
+      expect(invocation.args.slice(0, 3)).toEqual(["--no-extensions", "-e", branch]);
+      expect(snapshot(checkoutFixture)).toEqual(primaryTree);
+    }, 30_000);
+
+    it("never installs into the main checkout", () => {
+      rmSync(modules(), { recursive: true, force: true });
+      const primaryTree = snapshot(checkoutFixture);
+
+      const result = launch(
+        workspace,
+        path.join(checkoutFixture, "tools/bin/omp"),
+        "--mode",
+        "rpc",
+      );
+      expect(result.status).not.toBe(0);
+      expect(installs()).toEqual([]);
+      expect(existsSync(modules())).toBe(false);
+      expect(snapshot(checkoutFixture)).toEqual(primaryTree);
+    });
+  });
 });

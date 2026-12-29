@@ -1,22 +1,25 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { sharedRuntimeRoot } from "../lib/common/runtime-root.ts";
 
 /** Find the user's executable, ignoring project launchers and the pinned proof CLI. */
 export function findNativeOmp(
   root: string,
   searchPath = process.env.PATH ?? "",
 ): { executable: string; searchPath: string } | undefined {
-  const pinned = resolvedIfPresent(
-    path.join(root, "node_modules", "@oh-my-pi", "pi-coding-agent", "dist", "cli.js"),
-  );
+  const npmCli = path.join("node_modules", "@oh-my-pi", "pi-coding-agent", "dist", "cli.js");
+  const pinned = resolvedIfPresent(path.join(root, npmCli));
+  const primary = path.dirname(sharedRuntimeRoot(root));
+  // A worktree shell can inherit the primary's .bin even without an install of its own.
+  const primaryPinned = primary === root ? pinned : resolvedIfPresent(path.join(primary, npmCli));
   let executable: string | undefined;
   const entries: string[] = [];
   for (const directory of searchPath.split(path.delimiter)) {
     const candidate = path.resolve(directory, "omp");
     try {
       const target = realpathSync(candidate);
-      if (target === pinned || isProjectLauncher(target)) continue;
+      if (target === pinned || target === primaryPinned || isProjectLauncher(target)) continue;
       if (!executable && statSync(target).isFile()) {
         accessSync(candidate, constants.X_OK);
         executable = candidate;
