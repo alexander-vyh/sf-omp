@@ -115,6 +115,23 @@ describe("deferred Agent Script quality", () => {
     });
   });
 
+  it("scans a file that OMP names only in the result of an edit", async () => {
+    const file = path.join(cwd, "Edited.agent");
+    await writeFile(file, "config:\n");
+    const { pi, handlers } = harness();
+    const runQualityFile = vi.fn(async () => result([finding]));
+    registerDeferredAgentScriptQuality(pi as never, {
+      readSettings: () => ({ autoRun: true }) as never,
+      runQualityFile,
+    });
+    await handlers.get("tool_result")?.[0]?.(
+      { isError: false, toolName: "edit", input: { input: "text" }, details: { path: file } },
+      { cwd },
+    );
+    await handlers.get("session_stop")?.[0]?.(stopEvent(), { cwd });
+    expect(runQualityFile).toHaveBeenCalledWith(file);
+  });
+
   it("keeps clean and low/info-only results human-only", async () => {
     const { pi, handlers } = harness();
     const file = path.join(cwd, "A.agent");

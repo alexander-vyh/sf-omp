@@ -122,7 +122,7 @@
     "entry": "extensions/sf-apex/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 4713
+    "srcLoc": 4710
   },
   {
     "id": "sf-brain",
@@ -304,7 +304,7 @@
     "entry": "extensions/sf-code-analyzer/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 4435
+    "srcLoc": 4434
   },
   {
     "id": "sf-data-explorer",
@@ -703,7 +703,7 @@
     "entry": "extensions/sf-flow/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 10583
+    "srcLoc": 10585
   },
   {
     "id": "sf-guardrail",
@@ -760,7 +760,7 @@
     "entry": "extensions/sf-guardrail/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 8990
+    "srcLoc": 9026
   },
   {
     "id": "sf-integrate",
@@ -929,7 +929,7 @@
     "entry": "extensions/sf-lsp/index.ts",
     "hasReadme": true,
     "hasTests": true,
-    "srcLoc": 4214
+    "srcLoc": 4215
   },
   {
     "id": "sf-lwc",

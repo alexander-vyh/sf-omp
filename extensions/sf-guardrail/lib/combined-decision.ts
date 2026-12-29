@@ -38,7 +38,8 @@ export function combineDecisions(
   const others = [...scopes.values()].map((item) => {
     const title = item.promptTitle ?? item.ruleId;
     const org = item.orgAlias && !title.includes(item.orgAlias) ? ` (${item.orgAlias})` : "";
-    return [`${title}${org}`, item.orgCommand].filter(Boolean).join(": ");
+    const what = item.orgCommand ?? (item.feature === "policies" ? item.subject : undefined);
+    return [`${title}${org}`, what].filter(Boolean).join(": ");
   });
   const calls = new Set(decisions.map((item) => item.orgCall ?? scopeKey(item))).size;
   const listed = others.slice(0, MAX_LISTED);

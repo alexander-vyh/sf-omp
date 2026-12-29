@@ -49,6 +49,7 @@ import {
 } from "./lib/feedback.ts";
 import { probeDoctor, renderDoctorReport, runExtensionDoctor } from "./lib/doctor.ts";
 import { registerExtensionDoctor } from "../../lib/common/doctor/registry.ts";
+import { extendResultPerFile } from "../../lib/common/tool-files.ts";
 import {
   openExtensionInManager,
   type SfPiManagerOpenRoute,
@@ -475,21 +476,18 @@ function registerSessionHooks(pi: ExtensionAPI, state: AgentScriptAssistState): 
 // -------------------------------------------------------------------------------------------------
 
 function registerToolResultHook(pi: ExtensionAPI, state: AgentScriptAssistState): void {
-  pi.on("tool_result", async (event, ctx) => handleToolResult(event, ctx, state));
+  pi.on("tool_result", (event, ctx) =>
+    extendResultPerFile(event, (current, file) => handleToolResult(current, file, ctx, state)),
+  );
 }
 
 async function handleToolResult(
   event: ToolResultEvent,
+  file: string,
   ctx: ExtensionContext,
   state: AgentScriptAssistState,
 ) {
-  if (event.isError) return undefined;
-  if (event.toolName !== "edit" && event.toolName !== "write") return undefined;
-
-  const rawPath = event?.input?.path;
-  if (typeof rawPath !== "string" || rawPath.trim() === "") return undefined;
-
-  const filePath = resolveToolPath(rawPath, ctx.cwd);
+  const filePath = resolveToolPath(file, ctx.cwd);
   if (!isAgentScriptFile(filePath)) return undefined;
 
   invalidateAgentScriptAnalysis(filePath);

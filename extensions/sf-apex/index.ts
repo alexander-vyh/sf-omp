@@ -25,6 +25,7 @@ import {
   getFirstTokenCompletionsFromActions,
   type SfPiCommandAction,
 } from "../../lib/common/command-actions.ts";
+import { extendResultPerFile } from "../../lib/common/tool-files.ts";
 import type { InfoPanelSeverity } from "../../lib/common/info-panel.ts";
 import { openExtensionInManager } from "../../lib/common/manager-deep-link.ts";
 import { requirePiVersion } from "../../lib/common/pi-compat.ts";
@@ -59,7 +60,9 @@ export default function (pi: ExtensionAPI) {
     beginSalesforceConnectionSession(event);
     registerSfApexTool(pi);
   });
-  pi.on("tool_result", async (event, ctx) => handleToolResult(event, ctx));
+  pi.on("tool_result", (event, ctx) =>
+    extendResultPerFile(event, (current, file) => handleToolResult(current, file, ctx)),
+  );
 
   pi.registerCommand(COMMAND_NAME, {
     description: "SF Apex — Apex lifecycle status & controls",
@@ -88,11 +91,8 @@ async function openInManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Pr
   }
 }
 
-async function handleToolResult(event: ToolResultEvent, ctx: ExtensionContext) {
-  if (event.isError || !isFileMutationToolResult(event)) return undefined;
-  const rawPath = event?.input?.path;
-  if (typeof rawPath !== "string" || rawPath.trim() === "") return undefined;
-  const filePath = resolveToolPath(rawPath, ctx.cwd);
+async function handleToolResult(event: ToolResultEvent, file: string, ctx: ExtensionContext) {
+  const filePath = resolveToolPath(file, ctx.cwd);
   if (!filePath || !isApexFile(filePath)) return undefined;
 
   const result = await diagnoseApexFile(filePath, ctx.cwd);
@@ -112,10 +112,6 @@ async function handleToolResult(event: ToolResultEvent, ctx: ExtensionContext) {
       sf_apex_diagnostics: result.details,
     },
   };
-}
-
-function isFileMutationToolResult(event: ToolResultEvent): boolean {
-  return event.toolName === "write" || event.toolName === "edit";
 }
 
 async function handleAction(ctx: ExtensionCommandContext, action: string): Promise<void> {

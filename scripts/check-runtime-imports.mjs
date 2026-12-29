@@ -40,6 +40,7 @@ export const HOST_ALIASES = new Set([
   "@oh-my-pi/pi-coding-agent/config/keybindings/key-id",
   "@oh-my-pi/pi-coding-agent/config/settings",
   "@oh-my-pi/pi-coding-agent/modes/settings",
+  "@oh-my-pi/pi-coding-agent/tools/details/edit",
   "@oh-my-pi/pi-coding-agent/tools/file-mutation-queue",
   "@oh-my-pi/pi-coding-agent/utils/clipboard",
   "@oh-my-pi/pi-coding-agent/utils/image-resize",
