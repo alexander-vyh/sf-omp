@@ -75,7 +75,7 @@ async function definitionsInState(
   symbol: AgentforceSymbol,
 ): Promise<AgentforceDefinition[]> {
   if (!state.ast) return [];
-  const { walkDefinitionKeys } = await import("@sf-agentscript/language");
+  const { walkDefinitionKeys } = await import("./language.ts");
   const matches: AgentforceDefinition[] = [];
   const scopesRequired = state.service.schemaContext.scopedNamespaces.get(symbol.namespace);
   walkDefinitionKeys(state.ast, (namespace, name, definitionRange, fullRange, scope) => {
@@ -136,7 +136,7 @@ async function findReferencesInState(
   includeDeclaration: boolean,
 ): Promise<AgentforceReferenceOccurrence[]> {
   if (!state.ast) return [];
-  const { findAllReferences } = await import("@sf-agentscript/language");
+  const { findAllReferences } = await import("./language.ts");
   return findAllReferences(
     state.ast,
     symbol.namespace,
