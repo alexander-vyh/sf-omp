@@ -90,9 +90,10 @@ Neither path bypasses hard blocks.
 
 ## Safety and Data Boundaries
 
-- Interactive confirms offer Allow once, Allow for this session, or Block.
-  Session approval is scoped to a Safety Envelope and survives resume/fork only
-  through the current session branch.
+- Interactive prompts require an explicit approval. Cancelling or letting the
+  prompt expire blocks the action, even in a background job. Session approval
+  is scoped to a Safety Envelope and survives resume/fork only through the
+  current session branch.
 - Every automatic allow, human allow, session allow, block, timeout, cancel, and
   headless pass becomes an audit entry.
 - Power Tool Mode is off by default, can be limited to selected native families,

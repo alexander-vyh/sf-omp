@@ -2,18 +2,18 @@
 /**
  * Human-in-the-loop confirmation for sf-guardrail.
  *
- * Single shared primitive modeled on sf-slack/recipient-confirm.ts:
- *   - Interactive mode → ctx.ui.select with two or three options:
- *       • Allow once
- *       • Allow for this session  (persisted via pi.appendEntry, when allowed)
- *       • Block
- *     Timeout equals block.
+ *   - Interactive mode uses OMP's approval dialog, with session approval only
+ *     when the Safety Envelope permits it. Timeout equals block.
  *   - Operator auto-approve mode → env-only process opt-in allows confirm-class
  *     decisions with audit in both interactive and headless sessions.
  *   - Headless mode → env escape hatch allows pass-through with an audit
  *     warning; otherwise block. Never fail-open silently.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionApprovalAnswer,
+  ExtensionUIContext,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 
 export type ConfirmResult =
   | { outcome: "allow_once" }
@@ -64,28 +64,45 @@ export async function confirmDecision(
 
   const timeoutSeconds = Math.ceil(options.timeoutMs / 1000);
   const header = `${options.title}\n\n${options.detail}\n\nApproval timeout: ${timeoutSeconds}s.`;
-  const startedAt = Date.now();
-  ctx.ui.setStatus?.("sf-guardrail", `Approval required: ${options.title}`);
-  ctx.ui.notify?.(`sf-guardrail approval required: ${options.title}`, "warning");
+  const allowSession = options.allowSession !== false;
+  const ui: typeof ctx.ui & Pick<ExtensionUIContext, "approve"> = ctx.ui;
+  ui.setStatus?.("sf-guardrail", `Approval required: ${options.title}`);
+  ui.notify?.(`sf-guardrail approval required: ${options.title}`, "warning");
 
   try {
-    const choices =
-      options.allowSession === false
-        ? [ALLOW_ONCE_LABEL, BLOCK_LABEL]
-        : [ALLOW_ONCE_LABEL, ALLOW_SESSION_LABEL, BLOCK_LABEL];
-    const picked = await ctx.ui.select(header, choices, {
-      timeout: options.timeoutMs,
-      signal: options.signal,
-    });
-
-    if (picked === ALLOW_ONCE_LABEL) return { outcome: "allow_once" };
-    if (picked === ALLOW_SESSION_LABEL) return { outcome: "allow_session" };
-    if (picked === BLOCK_LABEL) {
-      return { outcome: "block", reason: detailedBlockReason("Blocked by user", options) };
+    let timedOut = false;
+    let answer: ExtensionApprovalAnswer | undefined;
+    if (ui.approve) {
+      answer = await ui.approve(
+        {
+          full: header,
+          compact: header,
+          ...(allowSession ? { session: ALLOW_SESSION_LABEL } : {}),
+        },
+        {
+          timeout: options.timeoutMs,
+          signal: options.signal,
+          onTimeout: () => {
+            timedOut = true;
+          },
+        },
+      );
+    } else {
+      const choices = allowSession
+        ? [ALLOW_ONCE_LABEL, ALLOW_SESSION_LABEL, BLOCK_LABEL]
+        : [ALLOW_ONCE_LABEL, BLOCK_LABEL];
+      // OMP's generic selector submits its highlighted choice on timeout.
+      // Cancel the dialog instead of asking it to time out.
+      const deadline = AbortSignal.timeout(Math.ceil(options.timeoutMs));
+      const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+      const picked = await ui.select(header, choices, { signal });
+      timedOut = deadline.aborted;
+      if (picked === ALLOW_ONCE_LABEL) answer = "once";
+      if (picked === ALLOW_SESSION_LABEL) answer = "session";
+      if (picked === BLOCK_LABEL) answer = "deny";
     }
 
-    const elapsed = Date.now() - startedAt;
-    if (elapsed >= options.timeoutMs - 250) {
+    if (timedOut) {
       return {
         outcome: "timeout",
         reason: detailedBlockReason(
@@ -94,12 +111,23 @@ export async function confirmDecision(
         ),
       };
     }
+    if (options.signal?.aborted || answer === undefined) {
+      return {
+        outcome: "cancel",
+        reason: detailedBlockReason("Approval was cancelled", options),
+      };
+    }
+    if (answer === "once") return { outcome: "allow_once" };
+    if (answer === "session" && allowSession) return { outcome: "allow_session" };
     return {
-      outcome: "cancel",
-      reason: detailedBlockReason("Approval was cancelled", options),
+      outcome: "block",
+      reason: detailedBlockReason(
+        answer === "deny" ? "Blocked by user" : "Invalid approval",
+        options,
+      ),
     };
   } finally {
-    ctx.ui.setStatus?.("sf-guardrail", undefined);
+    ui.setStatus?.("sf-guardrail", undefined);
   }
 }
 
